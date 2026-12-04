@@ -9,6 +9,10 @@ export function isTelegramServerless() {
   return Boolean(getTgWebApp()?.Serverless?.call);
 }
 
+export function isTelegramCloudStorage() {
+  return Boolean(getTgWebApp()?.CloudStorage);
+}
+
 export function initTelegramUi() {
   const tg = getTgWebApp();
   if (!tg) return;
@@ -23,6 +27,40 @@ export function getLocalGeminiKey() {
 export function setLocalGeminiKey(key) {
   if (!key) localStorage.removeItem(LOCAL_API_KEY);
   else localStorage.setItem(LOCAL_API_KEY, key.trim());
+}
+
+function cloudGet(key) {
+  const cs = getTgWebApp()?.CloudStorage;
+  if (!cs) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    cs.getItem(key, (err, val) => {
+      if (err || !val) resolve(null);
+      else {
+        try {
+          resolve(JSON.parse(val));
+        } catch {
+          resolve(null);
+        }
+      }
+    });
+  });
+}
+
+function cloudSet(key, value) {
+  const cs = getTgWebApp()?.CloudStorage;
+  if (!cs) return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      const str = JSON.stringify(value);
+      if (str.length <= 4096) {
+        cs.setItem(key, str, () => resolve());
+      } else {
+        resolve();
+      }
+    } catch {
+      resolve();
+    }
+  });
 }
 
 function loadLocalState() {
@@ -54,7 +92,7 @@ async function callDirectGemini(parts, systemInstruction) {
   const apiKey = getLocalGeminiKey();
   if (!apiKey) {
     throw new Error(
-      'Укажите Gemini API ключ в настройках (иконка шестерёнки) или через /setkey в боте.'
+      'Укажите Gemini API ключ в настройках (иконка шестерёнки) — он сохранится локально в браузере.'
     );
   }
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -85,23 +123,38 @@ export function callServerless(endpoint, payload = {}) {
     });
   }
 
-  return handleLocalFallback(endpoint, payload);
+  return handleClientFallback(endpoint, payload);
 }
 
-async function handleLocalFallback(endpoint, payload) {
+async function handleClientFallback(endpoint, payload) {
   const state = loadLocalState();
   const today = payload?.date || new Date().toISOString().slice(0, 10);
 
   switch (endpoint) {
-    case 'getState':
+    case 'getState': {
+      if (isTelegramCloudStorage()) {
+        const [cProfile, cFoods, cWorkouts] = await Promise.all([
+          cloudGet('fitmini_profile'),
+          cloudGet(`fitmini_foods_${today}`),
+          cloudGet('fitmini_workouts'),
+        ]);
+        if (cProfile) state.profile = cProfile;
+        if (Array.isArray(cFoods)) {
+          state.foods = [...state.foods.filter((f) => f.date !== today), ...cFoods];
+        }
+        if (Array.isArray(cWorkouts)) state.workouts = cWorkouts;
+        saveLocalState(state);
+      }
       return {
         profile: state.profile,
         foods: state.foods.filter((f) => f.date === today),
         workouts: state.workouts,
       };
+    }
     case 'updateProfile':
       state.profile = { ...state.profile, ...payload };
       saveLocalState(state);
+      await cloudSet('fitmini_profile', state.profile);
       return state.profile;
     case 'addFoodLogs': {
       const items = Array.isArray(payload.items) ? payload.items : [payload];
@@ -112,12 +165,21 @@ async function handleLocalFallback(endpoint, payload) {
       }));
       state.foods.push(...inserted);
       saveLocalState(state);
+      await cloudSet(
+        `fitmini_foods_${today}`,
+        state.foods.filter((f) => f.date === today)
+      );
       return { inserted };
     }
-    case 'deleteFoodLog':
+    case 'deleteFoodLog': {
       state.foods = state.foods.filter((f) => f.id !== payload.id);
       saveLocalState(state);
+      await cloudSet(
+        `fitmini_foods_${today}`,
+        state.foods.filter((f) => f.date === today)
+      );
       return { deletedId: payload.id };
+    }
     case 'saveWorkoutLog': {
       const idx = state.workouts.findIndex(
         (w) =>
@@ -129,6 +191,7 @@ async function handleLocalFallback(endpoint, payload) {
       if (idx >= 0) state.workouts[idx] = { ...state.workouts[idx], ...payload };
       else state.workouts.push({ ...payload, id: Date.now() });
       saveLocalState(state);
+      await cloudSet('fitmini_workouts', state.workouts);
       return payload;
     }
     case 'analyzeFoodPhoto':
