@@ -136,6 +136,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             date: w.date,
             weightKg: Number(bestSet.weightKg) || 0,
             reps: Number(bestSet.reps) || 0,
+            setsCount: found.sets.length,
           };
         }
       }
@@ -196,7 +197,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     const prog = getRecommendedProgression(hist?.weightKg, exCatalog, currentWeek);
     const defaultWeight = prog.weightKg ? String(prog.weightKg) : hist?.weightKg ? String(hist.weightKg) : '';
     const defaultReps = hist?.reps ? String(hist.reps) : '10';
-    const targetSetsCount = getTargetSets(exCatalog, currentWeek);
+    const targetSetsCount = getTargetSets(exCatalog, currentWeek, hist?.setsCount);
 
     const sets = Array.from({ length: Math.max(1, targetSetsCount) }, () => ({
       weightKg: defaultWeight,
@@ -225,7 +226,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       const prog = getRecommendedProgression(hist?.weightKg, ex, currentWeek);
       const w = prog.weightKg ? String(prog.weightKg) : hist?.weightKg ? String(hist.weightKg) : '';
       const r = hist?.reps ? String(hist.reps) : '10';
-      const count = getTargetSets(ex, currentWeek);
+      const count = getTargetSets(ex, currentWeek, hist?.setsCount);
       return {
         id: ex.id,
         name: ex.name,
@@ -716,6 +717,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             {draftExercises.map((ex, exIdx) => {
               const prevHist = getLastExerciseHistory(ex.name, selectedDate);
               const prog = getRecommendedProgression(prevHist?.weightKg, ex, currentWeek);
+              const recSets = getTargetSets(ex, currentWeek, prevHist?.setsCount);
 
               return (
                 <div
@@ -752,10 +754,10 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         fontSize: 12,
                       }}
                     >
-                      Прошлый раз: <strong>{prevHist.weightKg} кг × {prevHist.reps}</strong>
+                      Прошлый раз: <strong>{prevHist.weightKg} кг × {prevHist.reps}</strong> ({prevHist.setsCount} подх.)
                       {prog.weightKg ? (
                         <>
-                          {' '}→ Цель ({weekMeta.badge}): <strong>{prog.weightKg} кг</strong> ({prog.hint})
+                          {' '}→ Цель ({weekMeta.badge}): <strong>{prog.weightKg} кг · {recSets} подх.</strong> ({prog.hint})
                         </>
                       ) : null}
                     </div>

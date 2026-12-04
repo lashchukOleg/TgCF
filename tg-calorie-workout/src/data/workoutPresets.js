@@ -195,10 +195,10 @@ export const WORKOUT_PRESETS = [
   },
 ];
 
-export function getTargetSets(exercise, weekNumber) {
-  const base = exercise.baseSets || 3;
-  if (weekNumber === 4) return Math.max(2, Math.round(base * 0.55));
-  if (weekNumber === 3 && exercise.compound) return base + 1;
+export function getTargetSets(exercise, weekNumber, prevSetsCount = null) {
+  const base = Number(prevSetsCount) || exercise.baseSets || 3;
+  if (weekNumber === 4) return Math.max(1, Math.round(base * 0.55));
+  if (weekNumber === 3) return base + 1;
   return base;
 }
 
