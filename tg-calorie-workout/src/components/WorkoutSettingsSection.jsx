@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { WORKOUT_PRESETS } from '../data/workoutPresets';
+import { EXERCISE_CATALOG, WORKOUT_PRESETS } from '../data/workoutPresets';
 import {
   callServerless,
   getCustomPrograms,
@@ -17,9 +17,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
     return custom || preset.days;
   });
   const [selectedDayKey, setSelectedDayKey] = useState(() => days[0]?.key || '');
-  const [newExName, setNewExName] = useState('');
-  const [newExSets, setNewExSets] = useState('3');
-  const [newExReps, setNewExReps] = useState('8–12');
+  const [showAllExercises, setShowAllExercises] = useState(false);
 
   async function handlePresetChange(nextId) {
     const nextPreset = WORKOUT_PRESETS.find((p) => p.id === nextId) || WORKOUT_PRESETS[0];
@@ -45,6 +43,17 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
 
   const currentDay = days.find((d) => d.key === selectedDayKey) || days[0];
 
+  const availableToAdd = useMemo(() => {
+    if (!currentDay) return [];
+    const existingIds = new Set(currentDay.exercises.map((e) => e.id));
+    const dayTag = currentDay.tag;
+    return EXERCISE_CATALOG.filter((item) => {
+      if (existingIds.has(item.id)) return false;
+      if (showAllExercises || !dayTag) return true;
+      return item.tags?.includes(dayTag);
+    });
+  }, [currentDay, showAllExercises]);
+
   function handleUpdateExercise(exIndex, patch) {
     const nextDays = days.map((d) => {
       if (d.key !== currentDay.key) return d;
@@ -67,21 +76,14 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
     persistDays(nextDays);
   }
 
-  function handleAddExercise(e) {
-    e.preventDefault();
-    if (!newExName.trim() || !currentDay) return;
-    const nextEx = {
-      id: `custom_${Date.now()}`,
-      name: newExName.trim(),
-      baseSets: Math.max(1, Number(newExSets) || 3),
-      reps: newExReps.trim() || '8–12',
-      compound: true,
-    };
+  function handleAddFromCatalog(catalogItem) {
+    if (!currentDay || !catalogItem) return;
     const nextDays = days.map((d) =>
-      d.key === currentDay.key ? { ...d, exercises: [...d.exercises, nextEx] } : d
+      d.key === currentDay.key
+        ? { ...d, exercises: [...d.exercises, { ...catalogItem }] }
+        : d
     );
     persistDays(nextDays);
-    setNewExName('');
   }
 
   return (
@@ -109,11 +111,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
       <div>
         <div className="row" style={{ marginBottom: 6 }}>
           <span className="muted">Упражнения по дням</span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={handleResetPreset}
-          >
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handleResetPreset}>
             <RotateCcw size={13} /> Сбросить
           </button>
         </div>
@@ -146,12 +144,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                 }}
               >
                 <div className="row">
-                  <input
-                    className="input"
-                    value={ex.name}
-                    onChange={(e) => handleUpdateExercise(idx, { name: e.target.value })}
-                    style={{ padding: '6px 8px', fontSize: 13 }}
-                  />
+                  <strong style={{ fontSize: 13 }}>{ex.name}</strong>
                   <button
                     type="button"
                     className="icon-btn"
@@ -169,7 +162,9 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                     max="10"
                     value={ex.baseSets}
                     onChange={(e) =>
-                      handleUpdateExercise(idx, { baseSets: Math.max(1, Number(e.target.value) || 3) })
+                      handleUpdateExercise(idx, {
+                        baseSets: Math.max(1, Number(e.target.value) || 3),
+                      })
                     }
                     style={{ maxWidth: 65, padding: '5px 8px', fontSize: 13 }}
                   />
@@ -186,43 +181,57 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
               </div>
             ))}
 
-            <form
-              onSubmit={handleAddExercise}
-              style={{
-                display: 'grid',
-                gap: 6,
-                paddingTop: 6,
-                borderTop: '1px solid var(--border)',
-              }}
-            >
-              <input
-                className="input"
-                placeholder="Новое упражнение..."
-                value={newExName}
-                onChange={(e) => setNewExName(e.target.value)}
-                style={{ padding: '7px 10px', fontSize: 13 }}
-              />
-              <div className="row">
-                <input
-                  className="input"
-                  type="number"
-                  min="1"
-                  value={newExSets}
-                  onChange={(e) => setNewExSets(e.target.value)}
-                  style={{ maxWidth: 65, padding: '6px 8px', fontSize: 13 }}
-                />
-                <span className="muted">×</span>
-                <input
-                  className="input"
-                  value={newExReps}
-                  onChange={(e) => setNewExReps(e.target.value)}
-                  style={{ maxWidth: 85, padding: '6px 8px', fontSize: 13 }}
-                />
-                <button type="submit" className="btn btn-sm" disabled={!newExName.trim()}>
-                  <Plus size={14} /> Добавить
+            {/* Curated exercise picker (no manual input) */}
+            <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+              <div className="row" style={{ marginBottom: 6 }}>
+                <span className="muted">Добавить на этот день:</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowAllExercises(!showAllExercises)}
+                >
+                  {showAllExercises ? 'Только для этого дня' : 'Показать все'}
                 </button>
               </div>
-            </form>
+
+              {availableToAdd.length === 0 ? (
+                <div className="muted">Все подходящие упражнения уже добавлены.</div>
+              ) : (
+                <div style={{ maxHeight: 190, overflowY: 'auto', display: 'grid', gap: 6 }}>
+                  {availableToAdd.map((item) => (
+                    <div
+                      key={item.id}
+                      className="row"
+                      style={{
+                        background: 'var(--bg)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 10,
+                        padding: '6px 10px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 500 }}>{item.name}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {item.baseSets} × {item.reps} ·{' '}
+                          {item.progressionType === 'lower_compound'
+                            ? 'База низ (+5%)'
+                            : item.progressionType === 'upper_compound'
+                            ? 'База верх (+2.5–5%)'
+                            : 'Изоляция (двойная прогр.)'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => handleAddFromCatalog(item)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
