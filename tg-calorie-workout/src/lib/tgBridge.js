@@ -152,23 +152,23 @@ export async function saveCustomFood(food) {
   cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
-async function discoverFlashModel(apiKey) {
+async function discoverFlashModels(apiKey) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
   );
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json();
   const models = (data.models || []).filter(
     (m) =>
       Array.isArray(m.supportedGenerationMethods) &&
       m.supportedGenerationMethods.includes('generateContent') &&
-      m.name?.includes('gemini')
+      m.name?.includes('gemini') &&
+      m.name?.includes('flash') &&
+      !m.name?.includes('tts')
   );
-  const preferred =
-    models.find((m) => m.name.includes('flash') && !m.name.includes('lite') && !m.name.includes('tts')) ||
-    models.find((m) => m.name.includes('flash')) ||
-    models[0];
-  return preferred ? preferred.name.replace(/^models\//, '') : null;
+  const nonLite = models.filter((m) => !m.name.includes('lite'));
+  const lite = models.filter((m) => m.name.includes('lite'));
+  return [...nonLite, ...lite].map((m) => m.name.replace(/^models\//, ''));
 }
 
 async function postGeminiGenerate(apiKey, modelName, parts, systemInstruction) {
@@ -192,15 +192,19 @@ async function callDirectGemini(parts, systemInstruction) {
     );
   }
 
-  let model = localStorage.getItem(LOCAL_GEMINI_MODEL_KEY) || 'gemini-2.5-flash';
-  let res = await postGeminiGenerate(apiKey, model, parts, systemInstruction);
+  const cached = localStorage.getItem(LOCAL_GEMINI_MODEL_KEY);
+  let candidates = cached ? [cached] : ['gemini-2.5-flash'];
+  let res = await postGeminiGenerate(apiKey, candidates[0], parts, systemInstruction);
 
-  if (res.status === 404) {
-    const discovered = await discoverFlashModel(apiKey);
-    if (discovered && discovered !== model) {
-      model = discovered;
-      localStorage.setItem(LOCAL_GEMINI_MODEL_KEY, model);
-      res = await postGeminiGenerate(apiKey, model, parts, systemInstruction);
+  if (res.status === 404 || res.status === 503 || res.status === 429) {
+    const discovered = await discoverFlashModels(apiKey);
+    const fallbacks = discovered.filter((m) => m !== candidates[0]);
+    for (const nextModel of fallbacks.slice(0, 3)) {
+      res = await postGeminiGenerate(apiKey, nextModel, parts, systemInstruction);
+      if (res.ok) {
+        localStorage.setItem(LOCAL_GEMINI_MODEL_KEY, nextModel);
+        break;
+      }
     }
   }
 
