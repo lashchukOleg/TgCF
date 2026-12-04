@@ -6,7 +6,10 @@ function getTgWebApp() {
 }
 
 export function isTelegramServerless() {
-  return Boolean(getTgWebApp()?.Serverless?.call);
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname || '';
+  const isTgCloudHost = host.endsWith('.tgcloud.ai') || host.endsWith('.tgcloud.app');
+  return isTgCloudHost && Boolean(getTgWebApp()?.Serverless?.call);
 }
 
 export function isTelegramCloudStorage() {
@@ -171,7 +174,7 @@ async function callDirectGemini(parts, systemInstruction) {
 
 export function callServerless(endpoint, payload = {}) {
   const tg = getTgWebApp();
-  if (tg?.Serverless?.call) {
+  if (isTelegramServerless() && tg?.Serverless?.call) {
     return new Promise((resolve, reject) => {
       tg.Serverless.call(endpoint, { ...payload, clientApiKey: getLocalGeminiKey() }, (err, res) => {
         if (err) reject(new Error(err.message || 'Serverless error'));
