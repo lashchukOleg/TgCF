@@ -1,5 +1,6 @@
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
+const LOCAL_GEMINI_MODEL_KEY = 'fitmini_gemini_model';
 
 function getTgWebApp() {
   return typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
@@ -31,6 +32,7 @@ export function getLocalGeminiKey() {
 export function setLocalGeminiKey(key) {
   if (!key) localStorage.removeItem(LOCAL_API_KEY);
   else localStorage.setItem(LOCAL_API_KEY, key.trim());
+  localStorage.removeItem(LOCAL_GEMINI_MODEL_KEY);
 }
 
 function cloudGet(key) {
@@ -91,6 +93,7 @@ function loadLocalState() {
           proteinGoal: 150,
           fatGoal: 70,
           carbsGoal: 230,
+          goalMode: 'maintain',
           activePresetId: 'upper_lower',
           currentWeek: 1,
         },
@@ -108,6 +111,7 @@ function loadLocalState() {
       proteinGoal: 150,
       fatGoal: 70,
       carbsGoal: 230,
+      goalMode: 'maintain',
       activePresetId: 'upper_lower',
       currentWeek: 1,
     },
@@ -148,15 +152,28 @@ export async function saveCustomFood(food) {
   cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
-async function callDirectGemini(parts, systemInstruction) {
-  const apiKey = getLocalGeminiKey();
-  if (!apiKey) {
-    throw new Error(
-      'Укажите Gemini API ключ в настройках (иконка шестерёнки) — он сохранится локально в браузере.'
-    );
-  }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
+async function discoverFlashModel(apiKey) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  const models = (data.models || []).filter(
+    (m) =>
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes('generateContent') &&
+      m.name?.includes('gemini')
+  );
+  const preferred =
+    models.find((m) => m.name.includes('flash') && !m.name.includes('lite') && !m.name.includes('tts')) ||
+    models.find((m) => m.name.includes('flash')) ||
+    models[0];
+  return preferred ? preferred.name.replace(/^models\//, '') : null;
+}
+
+async function postGeminiGenerate(apiKey, modelName, parts, systemInstruction) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -165,7 +182,33 @@ async function callDirectGemini(parts, systemInstruction) {
       generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
     }),
   });
-  if (!res.ok) throw new Error(`Gemini API (${res.status})`);
+}
+
+async function callDirectGemini(parts, systemInstruction) {
+  const apiKey = getLocalGeminiKey();
+  if (!apiKey) {
+    throw new Error(
+      'Укажите Gemini API ключ в настройках (иконка шестерёнки) — он сохранится локально.'
+    );
+  }
+
+  let model = localStorage.getItem(LOCAL_GEMINI_MODEL_KEY) || 'gemini-2.5-flash';
+  let res = await postGeminiGenerate(apiKey, model, parts, systemInstruction);
+
+  if (res.status === 404) {
+    const discovered = await discoverFlashModel(apiKey);
+    if (discovered && discovered !== model) {
+      model = discovered;
+      localStorage.setItem(LOCAL_GEMINI_MODEL_KEY, model);
+      res = await postGeminiGenerate(apiKey, model, parts, systemInstruction);
+    }
+  }
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`Gemini API (${res.status}): ${errBody.slice(0, 120)}`);
+  }
+
   const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Пустой ответ от Gemini');
@@ -233,6 +276,25 @@ async function handleClientFallback(endpoint, payload) {
       );
       return { inserted };
     }
+    case 'updateFoodLog': {
+      const idx = state.foods.findIndex((f) => f.id === payload.id);
+      if (idx >= 0) {
+        state.foods[idx] = {
+          ...state.foods[idx],
+          grams: payload.grams,
+          calories: payload.calories,
+          protein: payload.protein,
+          fat: payload.fat,
+          carbs: payload.carbs,
+        };
+        saveLocalState(state);
+        cloudSet(
+          `fitmini_foods_${today}`,
+          state.foods.filter((f) => f.date === today)
+        );
+      }
+      return { updatedId: payload.id };
+    }
     case 'deleteFoodLog': {
       state.foods = state.foods.filter((f) => f.id !== payload.id);
       saveLocalState(state);
@@ -262,7 +324,7 @@ async function handleClientFallback(endpoint, payload) {
           { inlineData: { mimeType: payload.mimeType || 'image/jpeg', data: payload.imageBase64 } },
           {
             text:
-              `Проанализируй блюдо на фото. ${payload.detailsText ? `Детали от пользователя: ${payload.detailsText}.` : ''} ` +
+              'Проанализируй блюдо на фото для трекера калорий. ' +
               'Верни JSON: { "items": [ { "name": "Название", "grams": 150, "calories": 250, "protein": 15, "fat": 8, "carbs": 25 } ], "note": "пояснение" }',
           },
         ],

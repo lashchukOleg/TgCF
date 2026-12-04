@@ -10,15 +10,32 @@ import {
   setLocalGeminiKey,
 } from './lib/tgBridge';
 
+const GOAL_MODES = [
+  { id: 'deficit', label: 'Дефицит', factor: 0.85, p: 0.3, f: 0.25, c: 0.45 },
+  { id: 'maintain', label: 'Поддержание', factor: 1.0, p: 0.25, f: 0.3, c: 0.45 },
+  { id: 'surplus', label: 'Набор', factor: 1.15, p: 0.25, f: 0.25, c: 0.5 },
+];
+
+function calcMacros(calories, goalMode) {
+  const kcal = Math.max(800, Number(calories) || 2200);
+  const cfg = GOAL_MODES.find((g) => g.id === goalMode) || GOAL_MODES[1];
+  return {
+    proteinGoal: Math.round((kcal * cfg.p) / 4),
+    fatGoal: Math.round((kcal * cfg.f) / 9),
+    carbsGoal: Math.round((kcal * cfg.c) / 4),
+  };
+}
+
 export default function App() {
   const [tab, setTab] = useState('nutrition'); // 'nutrition' | 'workout'
   const [loading, setLoading] = useState(true);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [profile, setProfile] = useState({
     dailyCalorieGoal: 2200,
-    proteinGoal: 150,
-    fatGoal: 70,
-    carbsGoal: 230,
+    proteinGoal: 138,
+    fatGoal: 73,
+    carbsGoal: 248,
+    goalMode: 'maintain',
     activePresetId: 'upper_lower',
     currentWeek: 1,
   });
@@ -29,21 +46,24 @@ export default function App() {
   const [geminiKey, setGeminiKey] = useState(() => getLocalGeminiKey());
   const [goalDraft, setGoalDraft] = useState({
     dailyCalorieGoal: 2200,
-    proteinGoal: 150,
-    fatGoal: 70,
-    carbsGoal: 230,
+    proteinGoal: 138,
+    fatGoal: 73,
+    carbsGoal: 248,
+    goalMode: 'maintain',
   });
 
   const refreshState = useCallback(async () => {
     try {
       const data = await callServerless('getState', {});
       if (data.profile) {
-        setProfile(data.profile);
+        const mode = data.profile.goalMode || 'maintain';
+        setProfile({ ...data.profile, goalMode: mode });
         setGoalDraft({
           dailyCalorieGoal: data.profile.dailyCalorieGoal,
           proteinGoal: data.profile.proteinGoal,
           fatGoal: data.profile.fatGoal,
           carbsGoal: data.profile.carbsGoal,
+          goalMode: mode,
         });
       }
       setFoods(data.foods || []);
@@ -91,6 +111,30 @@ export default function App() {
     };
   }, []);
 
+  function handleGoalModeSelect(nextMode) {
+    const prevCfg = GOAL_MODES.find((g) => g.id === goalDraft.goalMode) || GOAL_MODES[1];
+    const nextCfg = GOAL_MODES.find((g) => g.id === nextMode) || GOAL_MODES[1];
+    const baseMaint = (Number(goalDraft.dailyCalorieGoal) || 2200) / prevCfg.factor;
+    const nextCalories = Math.round((baseMaint * nextCfg.factor) / 10) * 10;
+    const macros = calcMacros(nextCalories, nextMode);
+    setGoalDraft({
+      ...goalDraft,
+      goalMode: nextMode,
+      dailyCalorieGoal: nextCalories,
+      ...macros,
+    });
+  }
+
+  function handleCaloriesChange(val) {
+    const kcal = Number(val) || 0;
+    if (kcal >= 800) {
+      const macros = calcMacros(kcal, goalDraft.goalMode);
+      setGoalDraft({ ...goalDraft, dailyCalorieGoal: kcal, ...macros });
+    } else {
+      setGoalDraft({ ...goalDraft, dailyCalorieGoal: kcal });
+    }
+  }
+
   async function handleSaveSettings(e) {
     e.preventDefault();
     setLocalGeminiKey(geminiKey);
@@ -121,16 +165,35 @@ export default function App() {
       {showSettings && (
         <form className="card" onSubmit={handleSaveSettings} style={{ display: 'grid', gap: 10 }}>
           <strong>Цели КБЖУ и API</strong>
+
+          <div>
+            <div className="muted" style={{ marginBottom: 6 }}>
+              Режим (авторасчёт калорий и БЖУ)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {GOAL_MODES.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`pill ${goalDraft.goalMode === g.id ? 'active' : ''}`}
+                  style={{ textAlign: 'center' }}
+                  onClick={() => handleGoalModeSelect(g.id)}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <div>
               <div className="muted">Калории</div>
               <input
                 className="input"
                 type="number"
+                inputMode="numeric"
                 value={goalDraft.dailyCalorieGoal}
-                onChange={(e) =>
-                  setGoalDraft({ ...goalDraft, dailyCalorieGoal: Number(e.target.value) })
-                }
+                onChange={(e) => handleCaloriesChange(e.target.value)}
               />
             </div>
             <div>
@@ -138,6 +201,7 @@ export default function App() {
               <input
                 className="input"
                 type="number"
+                inputMode="numeric"
                 value={goalDraft.proteinGoal}
                 onChange={(e) =>
                   setGoalDraft({ ...goalDraft, proteinGoal: Number(e.target.value) })
@@ -149,6 +213,7 @@ export default function App() {
               <input
                 className="input"
                 type="number"
+                inputMode="numeric"
                 value={goalDraft.fatGoal}
                 onChange={(e) => setGoalDraft({ ...goalDraft, fatGoal: Number(e.target.value) })}
               />
@@ -158,6 +223,7 @@ export default function App() {
               <input
                 className="input"
                 type="number"
+                inputMode="numeric"
                 value={goalDraft.carbsGoal}
                 onChange={(e) =>
                   setGoalDraft({ ...goalDraft, carbsGoal: Number(e.target.value) })

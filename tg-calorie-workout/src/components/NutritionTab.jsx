@@ -8,6 +8,8 @@ import {
   Search,
   Trash2,
   Check,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
@@ -34,7 +36,7 @@ function fileToBase64(file) {
 }
 
 export default function NutritionTab({ profile, foods, onFoodsChanged }) {
-  const [mode, setMode] = useState(null); // 'search' | 'barcode' | 'photo' | 'voice'
+  const [mode, setMode] = useState(null); // 'search' | 'barcode' | null
   const [mealType, setMealType] = useState('lunch');
 
   // Open Food Facts + instant autocomplete search
@@ -45,26 +47,27 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   const [grams, setGrams] = useState(100);
   const [adding, setAdding] = useState(false);
 
-  // Manual entry (per 100g by default so it's reusable in search!)
+  // Manual entry
   const [manual, setManual] = useState({ name: '', calories: '', protein: '', fat: '', carbs: '' });
 
-  // Photo + details
-  const [photoFile, setPhotoFile] = useState(null);
-  const [photoPreview, setPhotoPreview] = useState('');
-  const [photoDetails, setPhotoDetails] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiItems, setAiItems] = useState([]);
-  const [aiNote, setAiNote] = useState('');
-
-  // Voice
+  // Direct Photo & Voice states (no intermediate form!)
+  const photoInputRef = useRef(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [voiceText, setVoiceText] = useState('');
+  const [voiceLoading, setVoiceLoading] = useState(false);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
+  // Confirmation modal/card for AI (photo/voice) or scanned barcode
+  const [aiConfirm, setAiConfirm] = useState(null); // { source: 'photo'|'voice', items: [...], note?: string }
+  const [barcodeConfirm, setBarcodeConfirm] = useState(null); // product object
+
+  // Inline grams edit for already logged foods
+  const [editingId, setEditingId] = useState(null);
+  const [editGrams, setEditGrams] = useState('');
+
   const [error, setError] = useState('');
 
-  // Instant local suggestions (user's custom foods + built-in Russian foods) from the 1st character
   const instantMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -74,7 +77,6 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     return [...custom, ...common.filter((c) => !seen.has(c.name.toLowerCase()))];
   }, [query, foods]);
 
-  // Live debounced Open Food Facts search from 2+ characters
   useEffect(() => {
     if (mode !== 'search' || selectedProduct) return;
     const trimmed = query.trim();
@@ -92,9 +94,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         const list = await searchOpenFoodFacts(trimmed, { signal: controller.signal });
         setRemoteResults(list);
       } catch (err) {
-        if (err.name !== 'AbortError') {
-          setError(err.message);
-        }
+        if (err.name !== 'AbortError') setError(err.message);
       } finally {
         setSearching(false);
       }
@@ -144,31 +144,30 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     }
   }
 
-  async function handleAddSelectedProduct() {
-    if (!selectedProduct || adding) return;
+  async function addNormalizedProduct(product, targetGrams) {
+    if (!product || adding) return;
     setError('');
     setAdding(true);
     try {
-      const safeGrams = Math.max(1, Number(grams) || 100);
+      const safeGrams = Math.max(1, Number(targetGrams) || 100);
       const factor = safeGrams / 100;
       const item = {
         mealType,
         name:
-          selectedProduct.brand &&
-          selectedProduct.brand !== 'База продуктов' &&
-          selectedProduct.brand !== 'Моё'
-            ? `${selectedProduct.name} (${selectedProduct.brand})`
-            : selectedProduct.name,
+          product.brand && product.brand !== 'База продуктов' && product.brand !== 'Моё'
+            ? `${product.name} (${product.brand})`
+            : product.name,
         grams: safeGrams,
-        calories: Math.round((Number(selectedProduct.per100g?.calories) || 0) * factor),
-        protein: Number(((Number(selectedProduct.per100g?.protein) || 0) * factor).toFixed(1)),
-        fat: Number(((Number(selectedProduct.per100g?.fat) || 0) * factor).toFixed(1)),
-        carbs: Number(((Number(selectedProduct.per100g?.carbs) || 0) * factor).toFixed(1)),
-        source: selectedProduct.code ? 'openfoodfacts' : 'manual',
-        barcode: selectedProduct.code || null,
+        calories: Math.round((Number(product.per100g?.calories) || 0) * factor),
+        protein: Number(((Number(product.per100g?.protein) || 0) * factor).toFixed(1)),
+        fat: Number(((Number(product.per100g?.fat) || 0) * factor).toFixed(1)),
+        carbs: Number(((Number(product.per100g?.carbs) || 0) * factor).toFixed(1)),
+        source: product.code ? 'openfoodfacts' : 'manual',
+        barcode: product.code || null,
       };
       await callServerless('addFoodLogs', { items: [item] });
       setSelectedProduct(null);
+      setBarcodeConfirm(null);
       setQuery('');
       setMode(null);
       await onFoodsChanged();
@@ -204,29 +203,32 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     }
   }
 
-  async function handleAnalyzePhoto() {
-    if (!photoFile) return;
+  async function handleDirectPhotoSelect(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
     setError('');
-    setAiLoading(true);
-    setAiItems([]);
-    setAiNote('');
+    setMode(null);
+    setPhotoLoading(true);
     try {
-      const imageBase64 = await fileToBase64(photoFile);
+      const imageBase64 = await fileToBase64(file);
       const res = await callServerless('analyzeFoodPhoto', {
         imageBase64,
-        mimeType: photoFile.type || 'image/jpeg',
-        detailsText: photoDetails.trim(),
+        mimeType: file.type || 'image/jpeg',
       });
-      setAiItems(res.items || []);
-      setAiNote(res.note || '');
+      if (!res?.items?.length) {
+        setError('Не удалось распознать блюда на фото.');
+      } else {
+        setAiConfirm({ source: 'photo', items: res.items, note: res.note || '' });
+      }
     } catch (err) {
       setError(err.message);
     } finally {
-      setAiLoading(false);
+      setPhotoLoading(false);
     }
   }
 
-  async function toggleVoiceRecording() {
+  async function handleDirectVoiceToggle() {
     if (recording) {
       mediaRecorderRef.current?.stop();
       setRecording(false);
@@ -234,6 +236,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     }
 
     setError('');
+    setMode(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -244,58 +247,63 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        setAiLoading(true);
+        setVoiceLoading(true);
         try {
           const audioBase64 = await fileToBase64(blob);
           const res = await callServerless('parseVoiceFood', {
             audioBase64,
             mimeType: blob.type || 'audio/webm',
           });
-          if (res.transcript) setVoiceText(res.transcript);
-          setAiItems(res.items || []);
+          if (!res?.items?.length) {
+            setError('Не удалось разобрать продукты из записи.');
+          } else {
+            setAiConfirm({
+              source: 'voice',
+              items: res.items,
+              note: res.transcript ? `Распознано: «${res.transcript}»` : '',
+            });
+          }
         } catch (err) {
           setError(err.message);
         } finally {
-          setAiLoading(false);
+          setVoiceLoading(false);
         }
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
       setRecording(true);
     } catch {
-      setError('Микрофон недоступен. Вы можете продиктовать клавиатурой или ввести текст ниже.');
+      setError('Доступ к микрофону запрещён или недоступен.');
     }
   }
 
-  async function handleParseVoiceText() {
-    if (!voiceText.trim()) return;
-    setError('');
-    setAiLoading(true);
-    try {
-      const res = await callServerless('parseVoiceFood', { transcript: voiceText.trim() });
-      setAiItems(res.items || []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setAiLoading(false);
-    }
-  }
-
-  async function handleSaveAiItems() {
-    if (!aiItems.length) return;
+  async function handleConfirmAiItems() {
+    if (!aiConfirm?.items?.length) return;
     await callServerless('addFoodLogs', {
-      items: aiItems.map((it) => ({
+      items: aiConfirm.items.map((it) => ({
         ...it,
         mealType,
-        source: mode === 'photo' ? 'photo' : 'voice',
+        source: aiConfirm.source,
       })),
     });
-    setAiItems([]);
-    setPhotoFile(null);
-    setPhotoPreview('');
-    setPhotoDetails('');
-    setVoiceText('');
-    setMode(null);
+    setAiConfirm(null);
+    onFoodsChanged();
+  }
+
+  async function handleSaveGramsEdit(foodItem) {
+    const newGrams = Math.max(1, Number(editGrams) || 0);
+    if (!newGrams) return;
+    const oldGrams = Math.max(1, Number(foodItem.grams) || 100);
+    const ratio = newGrams / oldGrams;
+    await callServerless('updateFoodLog', {
+      id: foodItem.id,
+      grams: newGrams,
+      calories: Math.round((Number(foodItem.calories) || 0) * ratio),
+      protein: Number(((Number(foodItem.protein) || 0) * ratio).toFixed(1)),
+      fat: Number(((Number(foodItem.fat) || 0) * ratio).toFixed(1)),
+      carbs: Number(((Number(foodItem.carbs) || 0) * ratio).toFixed(1)),
+    });
+    setEditingId(null);
     onFoodsChanged();
   }
 
@@ -306,6 +314,16 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
 
   return (
     <div>
+      {/* Hidden direct photo input */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={handleDirectPhotoSelect}
+      />
+
       {/* Daily Summary */}
       <div className="card">
         <div className="row" style={{ marginBottom: 8 }}>
@@ -390,27 +408,25 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         </button>
         <button
           type="button"
-          className={`quick-btn ${mode === 'photo' ? 'active' : ''}`}
+          className={`quick-btn ${photoLoading ? 'active' : ''}`}
+          disabled={photoLoading}
           onClick={() => {
-            setMode(mode === 'photo' ? null : 'photo');
-            setAiItems([]);
             setError('');
+            photoInputRef.current?.click();
           }}
         >
           <Camera size={18} />
-          <span>Фото</span>
+          <span>{photoLoading ? 'Анализ...' : 'Фото'}</span>
         </button>
         <button
           type="button"
-          className={`quick-btn ${mode === 'voice' ? 'active' : ''}`}
-          onClick={() => {
-            setMode(mode === 'voice' ? null : 'voice');
-            setAiItems([]);
-            setError('');
-          }}
+          className={`quick-btn ${recording || voiceLoading ? 'active' : ''}`}
+          style={recording ? { borderColor: '#dc2626', color: '#dc2626' } : undefined}
+          disabled={voiceLoading}
+          onClick={handleDirectVoiceToggle}
         >
-          <Mic size={18} />
-          <span>Голос</span>
+          {recording ? <MicOff size={18} /> : <Mic size={18} />}
+          <span>{recording ? 'Стоп' : voiceLoading ? 'Анализ...' : 'Голос'}</span>
         </button>
       </div>
 
@@ -425,11 +441,92 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         <BarcodeModal
           onClose={() => setMode(null)}
           onSelectProduct={(p) => {
-            setSelectedProduct(p);
+            setMode(null);
             setGrams(100);
-            setMode('search');
+            setBarcodeConfirm(p);
           }}
         />
+      )}
+
+      {/* Confirmation card after Barcode scan */}
+      {barcodeConfirm && (
+        <div className="card">
+          <div className="row" style={{ marginBottom: 8 }}>
+            <strong>Подтвердите продукт</strong>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setBarcodeConfirm(null)}
+              aria-label="Отмена"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div style={{ fontWeight: 600 }}>{barcodeConfirm.name}</div>
+          <div className="muted" style={{ marginBottom: 10 }}>
+            На 100г: {barcodeConfirm.per100g.calories} ккал · Б {barcodeConfirm.per100g.protein} · Ж{' '}
+            {barcodeConfirm.per100g.fat} · У {barcodeConfirm.per100g.carbs}
+          </div>
+          <div className="row">
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              min="1"
+              value={grams}
+              onChange={(e) => setGrams(e.target.value)}
+              style={{ maxWidth: 110 }}
+            />
+            <span className="muted">грамм</span>
+            <button
+              type="button"
+              className="btn"
+              disabled={adding}
+              onClick={() => addNormalizedProduct(barcodeConfirm, grams)}
+            >
+              <Check size={16} /> {adding ? '...' : 'Добавить'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation card after Photo / Voice */}
+      {aiConfirm && (
+        <div className="card">
+          <div className="row" style={{ marginBottom: 8 }}>
+            <strong>Подтвердите распознанное</strong>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleConfirmAiItems}
+              >
+                <Check size={15} /> Добавить всё
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setAiConfirm(null)}
+                aria-label="Отмена"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+          {aiConfirm.note && <p className="muted">{aiConfirm.note}</p>}
+          {aiConfirm.items.map((it, i) => (
+            <div key={i} className="list-item">
+              <div>
+                <div style={{ fontWeight: 500 }}>
+                  {it.name} ({it.grams}г)
+                </div>
+                <div className="muted">
+                  {Math.round(it.calories)} ккал · Б {it.protein} · Ж {it.fat} · У {it.carbs}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Search OpenFoodFacts + Instant Autocomplete + Manual */}
@@ -478,7 +575,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
                   type="button"
                   className="btn"
                   disabled={adding}
-                  onClick={handleAddSelectedProduct}
+                  onClick={() => addNormalizedProduct(selectedProduct, grams)}
                 >
                   <Plus size={16} /> {adding ? '...' : 'Добавить'}
                 </button>
@@ -563,101 +660,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         </div>
       )}
 
-      {/* Photo + details */}
-      {mode === 'photo' && (
-        <div className="card" style={{ display: 'grid', gap: 10 }}>
-          <strong>Сканирование по фото</strong>
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              setPhotoFile(f);
-              setPhotoPreview(URL.createObjectURL(f));
-            }}
-          />
-          {photoPreview && (
-            <img
-              src={photoPreview}
-              alt="Блюдо"
-              style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10 }}
-            />
-          )}
-          <textarea
-            className="textarea"
-            rows={2}
-            placeholder="Допишите детали к фото (например: жарено на оливковом масле, ~250г, без соуса)"
-            value={photoDetails}
-            onChange={(e) => setPhotoDetails(e.target.value)}
-          />
-          <button type="button" className="btn" onClick={handleAnalyzePhoto} disabled={!photoFile || aiLoading}>
-            {aiLoading ? 'Распознаём...' : 'Распознать блюдо'}
-          </button>
-        </div>
-      )}
-
-      {/* Voice */}
-      {mode === 'voice' && (
-        <div className="card" style={{ display: 'grid', gap: 10 }}>
-          <strong>Голосовой ввод продуктов и блюд</strong>
-          <button type="button" className="btn" onClick={toggleVoiceRecording} disabled={aiLoading}>
-            {recording ? (
-              <>
-                <MicOff size={16} /> Остановить запись
-              </>
-            ) : (
-              <>
-                <Mic size={16} /> Надиктовать блюдо
-              </>
-            )}
-          </button>
-          <div className="muted">Или вставьте/отредактируйте текст диктовки:</div>
-          <textarea
-            className="textarea"
-            rows={2}
-            placeholder="Например: овсянка 60 грамм на молоке 200 мл, один банан и ложка мёда"
-            value={voiceText}
-            onChange={(e) => setVoiceText(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={handleParseVoiceText}
-            disabled={!voiceText.trim() || aiLoading}
-          >
-            {aiLoading ? 'Разбираем...' : 'Разобрать текст в КБЖУ'}
-          </button>
-        </div>
-      )}
-
-      {/* AI Detected Items Preview */}
-      {aiItems.length > 0 && (
-        <div className="card">
-          <div className="row" style={{ marginBottom: 8 }}>
-            <strong>Распознанные продукты</strong>
-            <button type="button" className="btn btn-sm" onClick={handleSaveAiItems}>
-              <Check size={15} /> Добавить всё
-            </button>
-          </div>
-          {aiNote && <p className="muted">{aiNote}</p>}
-          {aiItems.map((it, i) => (
-            <div key={i} className="list-item">
-              <div>
-                <div style={{ fontWeight: 500 }}>
-                  {it.name} ({it.grams}г)
-                </div>
-                <div className="muted">
-                  {Math.round(it.calories)} ккал · Б {it.protein} · Ж {it.fat} · У {it.carbs}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Today's Food Log */}
+      {/* Today's Food Log with inline grams editing */}
       <div className="card">
         <strong style={{ display: 'block', marginBottom: 8 }}>Дневник питания</strong>
         {foods.length === 0 ? (
@@ -665,7 +668,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         ) : (
           foods.map((f) => (
             <div key={f.id} className="list-item">
-              <div>
+              <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 500 }}>
                   {f.name}{' '}
                   <span className="muted">({Math.round(f.grams)}г)</span>
@@ -674,15 +677,59 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
                   {MEALS.find((m) => m.id === f.mealType)?.label || f.mealType} ·{' '}
                   {Math.round(f.calories)} ккал · Б {f.protein} · Ж {f.fat} · У {f.carbs}
                 </div>
+
+                {editingId === f.id && (
+                  <div className="row" style={{ marginTop: 6, justifyContent: 'flex-start' }}>
+                    <input
+                      className="input"
+                      type="number"
+                      inputMode="decimal"
+                      min="1"
+                      value={editGrams}
+                      onChange={(e) => setEditGrams(e.target.value)}
+                      style={{ maxWidth: 90, padding: '6px 8px', fontSize: 13 }}
+                    />
+                    <span className="muted">г</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => handleSaveGramsEdit(f)}
+                    >
+                      <Check size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setEditingId(null)}
+                      aria-label="Отмена"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => handleDelete(f.id)}
-                aria-label="Удалить"
-              >
-                <Trash2 size={15} />
-              </button>
+
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    setEditingId(editingId === f.id ? null : f.id);
+                    setEditGrams(String(Math.round(f.grams)));
+                  }}
+                  aria-label="Изменить граммовку"
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => handleDelete(f.id)}
+                  aria-label="Удалить"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </div>
           ))
         )}
