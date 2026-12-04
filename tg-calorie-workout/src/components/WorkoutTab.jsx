@@ -46,6 +46,9 @@ export default function WorkoutTab({ profile, workouts, onProfileUpdate, onWorko
   const [manualReps, setManualReps] = useState('10');
   const [calendarEntries, setCalendarEntries] = useState(() => getCalendarWorkouts());
 
+  // Local drafts per exercise so typing + tapping checkmark never races with onBlur
+  const [drafts, setDrafts] = useState({});
+
   // Ensure cycleStartDate is initialized once in profile
   useEffect(() => {
     if (!profile.cycleStartDate) {
@@ -120,13 +123,30 @@ export default function WorkoutTab({ profile, workouts, onProfileUpdate, onWorko
 
   async function handleSaveExercise(dayKey, exercise, patch, fallbackWeight = 0) {
     const existing = findLog(cycleNumber, currentWeek, dayKey, exercise.id) || {};
+    const draftKey = `${cycleNumber}:${currentWeek}:${dayKey}:${exercise.id}`;
+    const draft = drafts[draftKey] || {};
+
+    const resolvedWeight =
+      patch.weightKg !== undefined
+        ? patch.weightKg
+        : draft.weightKg !== undefined
+        ? Number(draft.weightKg) || 0
+        : existing.weightKg || fallbackWeight || 0;
+
+    const resolvedReps =
+      patch.reps !== undefined
+        ? patch.reps
+        : draft.reps !== undefined
+        ? Number(draft.reps) || 0
+        : existing.reps || 0;
+
     await callServerless('saveWorkoutLog', {
       presetId: activePreset.id,
       weekNumber: scopedWeek(cycleNumber, currentWeek),
       dayKey,
       exerciseId: exercise.id,
-      weightKg: patch.weightKg ?? (existing.weightKg || fallbackWeight || 0),
-      reps: patch.reps ?? existing.reps ?? 0,
+      weightKg: resolvedWeight,
+      reps: resolvedReps,
       setsDone: patch.setsDone ?? existing.setsDone ?? getTargetSets(exercise, currentWeek),
       completed: patch.completed ?? existing.completed ?? 0,
     });
@@ -412,7 +432,14 @@ export default function WorkoutTab({ profile, workouts, onProfileUpdate, onWorko
               const prog = getRecommendedProgression(prevWeight, ex, currentWeek);
               const targetSets = getTargetSets(ex, currentWeek);
               const isDone = Boolean(log?.completed);
-              const displayWeight = log?.weightKg || prog.weightKg || '';
+              const draftKey = `${cycleNumber}:${currentWeek}:${ghostDay.key}:${ex.id}`;
+              const draft = drafts[draftKey] || {};
+              const weightVal =
+                draft.weightKg !== undefined
+                  ? draft.weightKg
+                  : log?.weightKg || prog.weightKg || '';
+              const repsVal =
+                draft.reps !== undefined ? draft.reps : log?.reps ? String(log.reps) : '';
 
               return (
                 <div key={ex.id} className="list-item" style={{ alignItems: 'flex-start' }}>
@@ -459,8 +486,13 @@ export default function WorkoutTab({ profile, workouts, onProfileUpdate, onWorko
                         inputMode="decimal"
                         step="2.5"
                         placeholder="Вес (кг)"
-                        defaultValue={displayWeight}
-                        key={`${cycleNumber}-${currentWeek}-${ghostDay.key}-${ex.id}-${displayWeight}`}
+                        value={weightVal}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [draftKey]: { ...prev[draftKey], weightKg: e.target.value },
+                          }))
+                        }
                         onBlur={(e) =>
                           handleSaveExercise(
                             ghostDay.key,
@@ -476,8 +508,13 @@ export default function WorkoutTab({ profile, workouts, onProfileUpdate, onWorko
                         type="number"
                         inputMode="numeric"
                         placeholder="Повт."
-                        defaultValue={log?.reps || ''}
-                        key={`${cycleNumber}-${currentWeek}-${ghostDay.key}-${ex.id}-reps-${log?.reps || ''}`}
+                        value={repsVal}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [draftKey]: { ...prev[draftKey], reps: e.target.value },
+                          }))
+                        }
                         onBlur={(e) =>
                           handleSaveExercise(
                             ghostDay.key,
