@@ -100,6 +100,7 @@ function loadLocalState() {
         foods: Array.isArray(parsed.foods) ? parsed.foods : [],
         workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
         customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
+        customPrograms: parsed.customPrograms || {},
       };
     }
   } catch {
@@ -118,11 +119,32 @@ function loadLocalState() {
     foods: [],
     workouts: [],
     customFoods: [],
+    customPrograms: {},
   };
 }
 
 function saveLocalState(state) {
   localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+}
+
+export function getCustomPrograms() {
+  return loadLocalState().customPrograms || {};
+}
+
+export async function saveCustomProgramDays(presetId, days) {
+  const state = loadLocalState();
+  state.customPrograms = { ...(state.customPrograms || {}), [presetId]: days };
+  saveLocalState(state);
+  cloudSet('fitmini_custom_programs', state.customPrograms);
+}
+
+export async function resetCustomProgramDays(presetId) {
+  const state = loadLocalState();
+  if (state.customPrograms) {
+    delete state.customPrograms[presetId];
+    saveLocalState(state);
+    cloudSet('fitmini_custom_programs', state.customPrograms);
+  }
 }
 
 export function getCustomFoods() {
@@ -240,11 +262,12 @@ async function handleClientFallback(endpoint, payload) {
   switch (endpoint) {
     case 'getState': {
       if (isTelegramCloudStorage()) {
-        const [cProfile, cFoods, cWorkouts, cCustom] = await Promise.all([
+        const [cProfile, cFoods, cWorkouts, cCustom, cPrograms] = await Promise.all([
           cloudGet('fitmini_profile'),
           cloudGet(`fitmini_foods_${today}`),
           cloudGet('fitmini_workouts'),
           cloudGet('fitmini_custom_foods'),
+          cloudGet('fitmini_custom_programs'),
         ]);
         if (cProfile) state.profile = cProfile;
         if (Array.isArray(cFoods)) {
@@ -252,6 +275,7 @@ async function handleClientFallback(endpoint, payload) {
         }
         if (Array.isArray(cWorkouts)) state.workouts = cWorkouts;
         if (Array.isArray(cCustom)) state.customFoods = cCustom;
+        if (cPrograms && typeof cPrograms === 'object') state.customPrograms = cPrograms;
         saveLocalState(state);
       }
       return {
