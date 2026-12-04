@@ -23,6 +23,44 @@ const MEALS = [
   { id: 'snack', label: 'Перекус' },
 ];
 
+function lerpChannel(a, b, t) {
+  return Math.round(a + (b - a) * t);
+}
+
+function getMacroStyle(current, goal) {
+  const safeGoal = Math.max(1, Number(goal) || 1);
+  const ratio = Math.max(0, (Number(current) || 0) / safeGoal);
+
+  // Gray (128,134,145) -> Green (16,185,129) -> Red (239,68,68)
+  let r;
+  let g;
+  let b;
+  if (ratio <= 1) {
+    const t = Math.pow(ratio, 0.85);
+    r = lerpChannel(128, 16, t);
+    g = lerpChannel(134, 185, t);
+    b = lerpChannel(145, 129, t);
+  } else {
+    const t = Math.min(1, (ratio - 1) / 0.35);
+    r = lerpChannel(16, 239, t);
+    g = lerpChannel(185, 68, t);
+    b = lerpChannel(129, 68, t);
+  }
+
+  const color = `rgb(${r}, ${g}, ${b})`;
+  const bgAlpha = ratio > 0.1 ? Math.min(0.14, 0.04 + ratio * 0.07) : 0;
+  const borderAlpha = ratio > 0.1 ? Math.min(0.6, 0.18 + ratio * 0.35) : 0.16;
+
+  return {
+    color,
+    fillWidth: `${Math.min(100, Math.round(ratio * 100))}%`,
+    cardStyle: {
+      borderColor: ratio > 0.1 ? `rgba(${r}, ${g}, ${b}, ${borderAlpha})` : undefined,
+      background: ratio > 0.1 ? `rgba(${r}, ${g}, ${b}, ${bgAlpha})` : undefined,
+    },
+  };
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -349,21 +387,28 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         </div>
 
         <div className="macro-grid">
-          <div className="macro-item">
-            <div className="muted">Белки</div>
-            <strong>{totals.protein.toFixed(0)}г</strong>{' '}
-            <span className="muted">/ {profile.proteinGoal}</span>
-          </div>
-          <div className="macro-item">
-            <div className="muted">Жиры</div>
-            <strong>{totals.fat.toFixed(0)}г</strong>{' '}
-            <span className="muted">/ {profile.fatGoal}</span>
-          </div>
-          <div className="macro-item">
-            <div className="muted">Углеводы</div>
-            <strong>{totals.carbs.toFixed(0)}г</strong>{' '}
-            <span className="muted">/ {profile.carbsGoal}</span>
-          </div>
+          {[
+            { label: 'Белки', val: totals.protein, goal: profile.proteinGoal },
+            { label: 'Жиры', val: totals.fat, goal: profile.fatGoal },
+            { label: 'Углеводы', val: totals.carbs, goal: profile.carbsGoal },
+          ].map((m) => {
+            const st = getMacroStyle(m.val, m.goal);
+            return (
+              <div key={m.label} className="macro-item" style={st.cardStyle}>
+                <div className="muted">{m.label}</div>
+                <div style={{ margin: '2px 0 6px' }}>
+                  <strong style={{ color: st.color }}>{m.val.toFixed(0)}г</strong>{' '}
+                  <span className="muted">/ {m.goal}</span>
+                </div>
+                <div className="progress-track" style={{ height: 4 }}>
+                  <div
+                    className="progress-fill"
+                    style={{ width: st.fillWidth, background: st.color }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
