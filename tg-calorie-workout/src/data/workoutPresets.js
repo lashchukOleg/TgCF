@@ -101,24 +101,28 @@ export const WORKOUT_PRESETS = [
       {
         key: 'upper_a',
         title: 'Пн · Верх A (Сила)',
+        weekday: 0,
         tag: 'upper',
         exercises: ['bench_press', 'barbell_row', 'ohp', 'lat_pulldown', 'lateral_raise'].map(byId),
       },
       {
         key: 'lower_a',
         title: 'Вт · Низ A (Квадрицепс)',
+        weekday: 1,
         tag: 'lower',
         exercises: ['squat', 'rdl', 'leg_press', 'calf_raise'].map(byId),
       },
       {
         key: 'upper_b',
         title: 'Чт · Верх B (Гипертрофия)',
+        weekday: 3,
         tag: 'upper',
         exercises: ['incline_db', 'pullups', 'cable_row', 'bicep_curl', 'tricep_push'].map(byId),
       },
       {
         key: 'lower_b',
         title: 'Пт · Низ B (Задняя цепь)',
+        weekday: 4,
         tag: 'lower',
         exercises: ['hip_thrust', 'bulgarian', 'leg_curl', 'plank_abs'].map(byId),
       },
@@ -131,19 +135,22 @@ export const WORKOUT_PRESETS = [
     days: [
       {
         key: 'push',
-        title: 'День 1 · Push (Жимовые)',
+        title: 'Пн · Push (Жимовые)',
+        weekday: 0,
         tag: 'push',
         exercises: ['bench_press', 'incline_db', 'ohp', 'lateral_raise', 'tricep_push'].map(byId),
       },
       {
         key: 'pull',
-        title: 'День 2 · Pull (Тяговые)',
+        title: 'Ср · Pull (Тяговые)',
+        weekday: 2,
         tag: 'pull',
         exercises: ['pullups', 'barbell_row', 'face_pull', 'bicep_curl'].map(byId),
       },
       {
         key: 'legs',
-        title: 'День 3 · Legs (Ноги)',
+        title: 'Пт · Legs (Ноги)',
+        weekday: 4,
         tag: 'legs',
         exercises: ['squat', 'rdl', 'leg_press', 'leg_curl', 'calf_raise'].map(byId),
       },
@@ -157,18 +164,21 @@ export const WORKOUT_PRESETS = [
       {
         key: 'fb_a',
         title: 'Пн · Full Body A',
+        weekday: 0,
         tag: 'full_body',
         exercises: ['squat', 'bench_press', 'cable_row', 'lateral_raise'].map(byId),
       },
       {
         key: 'fb_b',
         title: 'Ср · Full Body B',
+        weekday: 2,
         tag: 'full_body',
         exercises: ['rdl', 'ohp', 'pullups', 'bicep_curl'].map(byId),
       },
       {
         key: 'fb_c',
         title: 'Пт · Full Body C',
+        weekday: 4,
         tag: 'full_body',
         exercises: ['leg_press', 'incline_db', 'db_row', 'calf_raise'].map(byId),
       },
@@ -241,4 +251,45 @@ export function getRecommendedProgression(prevWeight, exercise, weekNumber) {
     return { weightKg: next, hint: 'Двойная прогрессия (+2.5 кг)' };
   }
   return { weightKg: w, hint: 'Двойная прогрессия (+1–2 повт.)' };
+}
+
+export const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+export function getMondayStr(dateInput = new Date()) {
+  const d = new Date(dateInput);
+  d.setHours(12, 0, 0, 0);
+  const day = d.getDay(); // 0=Sun..6=Sat
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return d.toISOString().slice(0, 10);
+}
+
+export function getWeekDays(weekOffset = 0) {
+  const mondayStr = getMondayStr(new Date());
+  const monday = new Date(`${mondayStr}T12:00:00`);
+  monday.setDate(monday.getDate() + weekOffset * 7);
+
+  return WEEKDAY_SHORT.map((label, idx) => {
+    const cur = new Date(monday);
+    cur.setDate(monday.getDate() + idx);
+    return {
+      weekday: idx,
+      label,
+      dayNum: cur.getDate(),
+      dateStr: cur.toISOString().slice(0, 10),
+    };
+  });
+}
+
+export function getMesocycleForWeek(cycleStartDate, targetMondayStr) {
+  const startMon = getMondayStr(cycleStartDate ? `${cycleStartDate}T12:00:00` : new Date());
+  const d1 = new Date(`${startMon}T12:00:00`);
+  const d2 = new Date(`${targetMondayStr}T12:00:00`);
+  const diffWeeks = Math.round((d2 - d1) / (7 * 24 * 60 * 60 * 1000));
+  if (diffWeeks < 0) {
+    return { cycleNumber: 1, weekNumber: 1 };
+  }
+  const cycleNumber = Math.floor(diffWeeks / 4) + 1;
+  const weekNumber = (diffWeeks % 4) + 1;
+  return { cycleNumber, weekNumber };
 }

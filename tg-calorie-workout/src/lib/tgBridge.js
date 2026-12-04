@@ -101,6 +101,7 @@ function loadLocalState() {
         workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
         customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
         customPrograms: parsed.customPrograms || {},
+        calendarWorkouts: Array.isArray(parsed.calendarWorkouts) ? parsed.calendarWorkouts : [],
       };
     }
   } catch {
@@ -120,11 +121,32 @@ function loadLocalState() {
     workouts: [],
     customFoods: [],
     customPrograms: {},
+    calendarWorkouts: [],
   };
 }
 
 function saveLocalState(state) {
   localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+}
+
+export function getCalendarWorkouts() {
+  return loadLocalState().calendarWorkouts || [];
+}
+
+export async function addCalendarWorkout(entry) {
+  const state = loadLocalState();
+  const item = { ...entry, id: entry.id || Date.now() + Math.floor(Math.random() * 1000) };
+  state.calendarWorkouts = [...(state.calendarWorkouts || []), item];
+  saveLocalState(state);
+  cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
+  return item;
+}
+
+export async function deleteCalendarWorkout(id) {
+  const state = loadLocalState();
+  state.calendarWorkouts = (state.calendarWorkouts || []).filter((w) => w.id !== id);
+  saveLocalState(state);
+  cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
 }
 
 export function getCustomPrograms() {
@@ -262,12 +284,13 @@ async function handleClientFallback(endpoint, payload) {
   switch (endpoint) {
     case 'getState': {
       if (isTelegramCloudStorage()) {
-        const [cProfile, cFoods, cWorkouts, cCustom, cPrograms] = await Promise.all([
+        const [cProfile, cFoods, cWorkouts, cCustom, cPrograms, cCal] = await Promise.all([
           cloudGet('fitmini_profile'),
           cloudGet(`fitmini_foods_${today}`),
           cloudGet('fitmini_workouts'),
           cloudGet('fitmini_custom_foods'),
           cloudGet('fitmini_custom_programs'),
+          cloudGet('fitmini_calendar_workouts'),
         ]);
         if (cProfile) state.profile = cProfile;
         if (Array.isArray(cFoods)) {
@@ -276,6 +299,7 @@ async function handleClientFallback(endpoint, payload) {
         if (Array.isArray(cWorkouts)) state.workouts = cWorkouts;
         if (Array.isArray(cCustom)) state.customFoods = cCustom;
         if (cPrograms && typeof cPrograms === 'object') state.customPrograms = cPrograms;
+        if (Array.isArray(cCal)) state.calendarWorkouts = cCal;
         saveLocalState(state);
       }
       return {
