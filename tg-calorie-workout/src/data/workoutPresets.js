@@ -56,38 +56,47 @@ export const MESOCYCLE_WEEKS = [
   },
 ];
 
-// Curated catalog of exercises with evidence-based progression types
+// Curated catalog of exercises with muscle groups & evidence-based progression types
 export const EXERCISE_CATALOG = [
-  // Push / Upper
-  { id: 'bench_press', name: 'Жим штанги лёжа', baseSets: 3, reps: '6–8', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'incline_db', name: 'Жим гантелей на наклонной', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'ohp', name: 'Армейский жим / Жим сидя', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'dips', name: 'Отжимания на брусьях', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push'] },
-  { id: 'pec_deck', name: 'Сведение рук в тренажёре (Бабочка)', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
-  { id: 'lateral_raise', name: 'Махи гантелями в стороны', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
-  { id: 'tricep_push', name: 'Разгибания на трицепс в блоке', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
-  { id: 'french_press', name: 'Французский жим', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
+  // Грудь (Push / Upper)
+  { id: 'bench_press', name: 'Жим штанги лёжа', muscle: 'Грудь', baseSets: 3, reps: '6–8', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
+  { id: 'db_bench', name: 'Жим гантелей лёжа', muscle: 'Грудь', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
+  { id: 'incline_db', name: 'Жим гантелей на наклонной', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
+  { id: 'dips', name: 'Отжимания на брусьях', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push'] },
+  { id: 'pec_deck', name: 'Сведение рук в тренажёре (Бабочка)', muscle: 'Грудь', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
 
-  // Pull / Upper
-  { id: 'pullups', name: 'Подтягивания / Гравитрон', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'barbell_row', name: 'Тяга штанги в наклоне', baseSets: 3, reps: '6–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'lat_pulldown', name: 'Тяга верхнего блока', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'cable_row', name: 'Тяга горизонтального блока', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'db_row', name: 'Тяга гантели одной рукой', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'face_pull', name: 'Тяга к лицу (задняя дельта)', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
-  { id: 'bicep_curl', name: 'Подъём на бицепс', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'hammer_curl', name: 'Молотки с гантелями', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
+  // Спина (Pull / Upper)
+  { id: 'pullups', name: 'Подтягивания / Гравитрон', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'barbell_row', name: 'Тяга штанги в наклоне', muscle: 'Спина', baseSets: 3, reps: '6–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'lat_pulldown', name: 'Тяга верхнего блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'cable_row', name: 'Тяга горизонтального блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'db_row', name: 'Тяга гантели одной рукой', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
 
-  // Legs / Lower
-  { id: 'squat', name: 'Приседания со штангой', baseSets: 3, reps: '6–8', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'rdl', name: 'Румынская тяга', baseSets: 3, reps: '8–10', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'leg_press', name: 'Жим ногами', baseSets: 3, reps: '10–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'hip_thrust', name: 'Ягодичный мост со штангой', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
-  { id: 'bulgarian', name: 'Болгарские выпады', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
-  { id: 'leg_ext', name: 'Разгибание ног в тренажёре', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
-  { id: 'leg_curl', name: 'Сгибание ног в тренажёре', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
-  { id: 'calf_raise', name: 'Подъём на носки (икры)', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'plank_abs', name: 'Скручивания / Пресс', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
+  // Плечи
+  { id: 'ohp', name: 'Армейский жим / Жим сидя', muscle: 'Плечи', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
+  { id: 'lateral_raise', name: 'Махи гантелями в стороны', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
+  { id: 'face_pull', name: 'Тяга к лицу (задняя дельта)', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
+
+  // Руки
+  { id: 'bicep_curl', name: 'Сгибание рук с гантелями', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'barbell_curl', name: 'Сгибание рук со штангой', muscle: 'Руки', baseSets: 3, reps: '8–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
+  { id: 'hammer_curl', name: 'Молотки', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
+  { id: 'tricep_push', name: 'Разгибание рук на блоке', muscle: 'Руки', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
+  { id: 'tricep_db', name: 'Разгибание руки с гантелью', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
+  { id: 'french_press', name: 'Французский жим', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
+
+  // Ноги (Lower / Legs)
+  { id: 'squat', name: 'Приседания со штангой', muscle: 'Ноги', baseSets: 3, reps: '6–8', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'rdl', name: 'Румынская тяга', muscle: 'Ноги', baseSets: 3, reps: '8–10', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'leg_press', name: 'Жим ногами', muscle: 'Ноги', baseSets: 3, reps: '10–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'hip_thrust', name: 'Ягодичный мост со штангой', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
+  { id: 'bulgarian', name: 'Болгарские выпады', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
+  { id: 'leg_ext', name: 'Разгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
+  { id: 'leg_curl', name: 'Сгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
+  { id: 'calf_raise', name: 'Подъём на носки (икры)', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
+
+  // Пресс
+  { id: 'plank_abs', name: 'Скручивания / Пресс', muscle: 'Пресс', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
 ];
 
 const byId = (id) => EXERCISE_CATALOG.find((e) => e.id === id);
@@ -292,4 +301,20 @@ export function getMesocycleForWeek(cycleStartDate, targetMondayStr) {
   const cycleNumber = Math.floor(diffWeeks / 4) + 1;
   const weekNumber = (diffWeeks % 4) + 1;
   return { cycleNumber, weekNumber };
+}
+
+const MONTHS_SHORT = ['ЯНВ.', 'ФЕВ.', 'МАРТ', 'АПР.', 'МАЙ', 'ИЮНЬ', 'ИЮЛЬ', 'АВГ.', 'СЕНТ.', 'ОКТ.', 'НОЯБ.', 'ДЕК.'];
+const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WEEKDAYS_FULL = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+
+export function formatWeekRange(weekDays) {
+  if (!weekDays?.length) return '';
+  const first = new Date(`${weekDays[0].dateStr}T12:00:00`);
+  const last = new Date(`${weekDays[weekDays.length - 1].dateStr}T12:00:00`);
+  return `${first.getDate()} ${MONTHS_SHORT[first.getMonth()]} – ${last.getDate()} ${MONTHS_SHORT[last.getMonth()]}`;
+}
+
+export function formatFullDateRu(dateStr) {
+  const d = new Date(`${dateStr}T12:00:00`);
+  return `${WEEKDAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
 }

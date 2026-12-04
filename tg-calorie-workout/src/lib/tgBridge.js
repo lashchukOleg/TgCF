@@ -399,6 +399,24 @@ async function handleClientFallback(endpoint, payload) {
         'Ты нутрициолог. Отвечай строго валидным JSON на русском языке.'
       );
     }
+    case 'parseVoiceWorkout': {
+      const parts = [];
+      if (payload.audioBase64) {
+        parts.push({
+          inlineData: { mimeType: payload.mimeType || 'audio/webm', data: payload.audioBase64 },
+        });
+      }
+      parts.push({
+        text:
+          (payload.transcript ? `Текст: "${payload.transcript}". ` : 'Распознай речь из аудио. ') +
+          'Разбери тренировку пользователя: упражнения, подходы, вес в кг и повторения. ' +
+          'Верни JSON: { "exercises": [ { "name": "Жим гантелей лёжа", "sets": [ { "weightKg": 20, "reps": 10 } ] } ], "notes": "" }.',
+      });
+      return callDirectGemini(
+        parts,
+        'Ты фитнес-тренер. Отвечай строго валидным JSON на русском языке.'
+      );
+    }
     default:
       throw new Error(`Unknown endpoint: ${endpoint}`);
   }
