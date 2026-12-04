@@ -10,7 +10,8 @@ export function isTelegramServerless() {
 }
 
 export function isTelegramCloudStorage() {
-  return Boolean(getTgWebApp()?.CloudStorage);
+  const tg = getTgWebApp();
+  return Boolean(tg?.CloudStorage && (tg.isVersionAtLeast ? tg.isVersionAtLeast('6.9') : true));
 }
 
 export function initTelegramUi() {
@@ -31,33 +32,46 @@ export function setLocalGeminiKey(key) {
 
 function cloudGet(key) {
   const cs = getTgWebApp()?.CloudStorage;
-  if (!cs) return Promise.resolve(null);
+  if (!cs || !isTelegramCloudStorage()) return Promise.resolve(null);
   return new Promise((resolve) => {
-    cs.getItem(key, (err, val) => {
-      if (err || !val) resolve(null);
-      else {
-        try {
-          resolve(JSON.parse(val));
-        } catch {
-          resolve(null);
+    const timer = setTimeout(() => resolve(null), 800);
+    try {
+      cs.getItem(key, (err, val) => {
+        clearTimeout(timer);
+        if (err || !val) resolve(null);
+        else {
+          try {
+            resolve(JSON.parse(val));
+          } catch {
+            resolve(null);
+          }
         }
-      }
-    });
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
   });
 }
 
 function cloudSet(key, value) {
   const cs = getTgWebApp()?.CloudStorage;
-  if (!cs) return Promise.resolve();
+  if (!cs || !isTelegramCloudStorage()) return Promise.resolve();
   return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(), 600);
     try {
       const str = JSON.stringify(value);
       if (str.length <= 4096) {
-        cs.setItem(key, str, () => resolve());
+        cs.setItem(key, str, () => {
+          clearTimeout(timer);
+          resolve();
+        });
       } else {
+        clearTimeout(timer);
         resolve();
       }
     } catch {
+      clearTimeout(timer);
       resolve();
     }
   });
@@ -66,7 +80,22 @@ function cloudSet(key, value) {
 function loadLocalState() {
   try {
     const raw = localStorage.getItem(LOCAL_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        profile: parsed.profile || {
+          dailyCalorieGoal: 2200,
+          proteinGoal: 150,
+          fatGoal: 70,
+          carbsGoal: 230,
+          activePresetId: 'upper_lower',
+          currentWeek: 1,
+        },
+        foods: Array.isArray(parsed.foods) ? parsed.foods : [],
+        workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
+        customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
+      };
+    }
   } catch {
     // ignore corrupted localStorage
   }
@@ -81,11 +110,39 @@ function loadLocalState() {
     },
     foods: [],
     workouts: [],
+    customFoods: [],
   };
 }
 
 function saveLocalState(state) {
   localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+}
+
+export function getCustomFoods() {
+  return loadLocalState().customFoods || [];
+}
+
+export async function saveCustomFood(food) {
+  const state = loadLocalState();
+  const cleanName = String(food?.name || '').trim();
+  if (!cleanName) return;
+  const entry = {
+    code: '',
+    name: cleanName,
+    brand: 'Моё',
+    per100g: {
+      calories: Math.round(Number(food.calories) || 0),
+      protein: Number((Number(food.protein) || 0).toFixed(1)),
+      fat: Number((Number(food.fat) || 0).toFixed(1)),
+      carbs: Number((Number(food.carbs) || 0).toFixed(1)),
+    },
+  };
+  const filtered = state.customFoods.filter(
+    (f) => f.name.toLowerCase() !== cleanName.toLowerCase()
+  );
+  state.customFoods = [entry, ...filtered].slice(0, 60);
+  saveLocalState(state);
+  cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
 async function callDirectGemini(parts, systemInstruction) {
@@ -133,16 +190,18 @@ async function handleClientFallback(endpoint, payload) {
   switch (endpoint) {
     case 'getState': {
       if (isTelegramCloudStorage()) {
-        const [cProfile, cFoods, cWorkouts] = await Promise.all([
+        const [cProfile, cFoods, cWorkouts, cCustom] = await Promise.all([
           cloudGet('fitmini_profile'),
           cloudGet(`fitmini_foods_${today}`),
           cloudGet('fitmini_workouts'),
+          cloudGet('fitmini_custom_foods'),
         ]);
         if (cProfile) state.profile = cProfile;
         if (Array.isArray(cFoods)) {
           state.foods = [...state.foods.filter((f) => f.date !== today), ...cFoods];
         }
         if (Array.isArray(cWorkouts)) state.workouts = cWorkouts;
+        if (Array.isArray(cCustom)) state.customFoods = cCustom;
         saveLocalState(state);
       }
       return {
@@ -154,7 +213,7 @@ async function handleClientFallback(endpoint, payload) {
     case 'updateProfile':
       state.profile = { ...state.profile, ...payload };
       saveLocalState(state);
-      await cloudSet('fitmini_profile', state.profile);
+      cloudSet('fitmini_profile', state.profile);
       return state.profile;
     case 'addFoodLogs': {
       const items = Array.isArray(payload.items) ? payload.items : [payload];
@@ -165,7 +224,7 @@ async function handleClientFallback(endpoint, payload) {
       }));
       state.foods.push(...inserted);
       saveLocalState(state);
-      await cloudSet(
+      cloudSet(
         `fitmini_foods_${today}`,
         state.foods.filter((f) => f.date === today)
       );
@@ -174,7 +233,7 @@ async function handleClientFallback(endpoint, payload) {
     case 'deleteFoodLog': {
       state.foods = state.foods.filter((f) => f.id !== payload.id);
       saveLocalState(state);
-      await cloudSet(
+      cloudSet(
         `fitmini_foods_${today}`,
         state.foods.filter((f) => f.date === today)
       );
@@ -191,7 +250,7 @@ async function handleClientFallback(endpoint, payload) {
       if (idx >= 0) state.workouts[idx] = { ...state.workouts[idx], ...payload };
       else state.workouts.push({ ...payload, id: Date.now() });
       saveLocalState(state);
-      await cloudSet('fitmini_workouts', state.workouts);
+      cloudSet('fitmini_workouts', state.workouts);
       return payload;
     }
     case 'analyzeFoodPhoto':

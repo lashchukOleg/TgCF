@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
-import { callServerless } from '../lib/tgBridge';
+import { callServerless, getCustomFoods, saveCustomFood } from '../lib/tgBridge';
 import BarcodeModal from './BarcodeModal';
 
 const MEALS = [
@@ -43,8 +43,9 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   const [searching, setSearching] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [grams, setGrams] = useState(100);
+  const [adding, setAdding] = useState(false);
 
-  // Manual entry
+  // Manual entry (per 100g by default so it's reusable in search!)
   const [manual, setManual] = useState({ name: '', calories: '', protein: '', fat: '', carbs: '' });
 
   // Photo + details
@@ -63,8 +64,15 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
 
   const [error, setError] = useState('');
 
-  // Instant local suggestions from the 1st character
-  const instantMatches = useMemo(() => matchCommonFoods(query), [query]);
+  // Instant local suggestions (user's custom foods + built-in Russian foods) from the 1st character
+  const instantMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const custom = getCustomFoods().filter((item) => item.name.toLowerCase().includes(q));
+    const common = matchCommonFoods(query);
+    const seen = new Set(custom.map((c) => c.name.toLowerCase()));
+    return [...custom, ...common.filter((c) => !seen.has(c.name.toLowerCase()))];
+  }, [query, foods]);
 
   // Live debounced Open Food Facts search from 2+ characters
   useEffect(() => {
@@ -137,49 +145,63 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   }
 
   async function handleAddSelectedProduct() {
-    if (!selectedProduct) return;
-    const factor = (Number(grams) || 100) / 100;
-    const item = {
-      mealType,
-      name:
-        selectedProduct.brand && selectedProduct.brand !== 'База продуктов'
-          ? `${selectedProduct.name} (${selectedProduct.brand})`
-          : selectedProduct.name,
-      grams: Number(grams) || 100,
-      calories: Math.round(selectedProduct.per100g.calories * factor),
-      protein: Number((selectedProduct.per100g.protein * factor).toFixed(1)),
-      fat: Number((selectedProduct.per100g.fat * factor).toFixed(1)),
-      carbs: Number((selectedProduct.per100g.carbs * factor).toFixed(1)),
-      source: selectedProduct.code ? 'openfoodfacts' : 'manual',
-      barcode: selectedProduct.code || null,
-    };
-    await callServerless('addFoodLogs', { items: [item] });
-    setSelectedProduct(null);
-    setQuery('');
-    setMode(null);
-    onFoodsChanged();
+    if (!selectedProduct || adding) return;
+    setError('');
+    setAdding(true);
+    try {
+      const safeGrams = Math.max(1, Number(grams) || 100);
+      const factor = safeGrams / 100;
+      const item = {
+        mealType,
+        name:
+          selectedProduct.brand &&
+          selectedProduct.brand !== 'База продуктов' &&
+          selectedProduct.brand !== 'Моё'
+            ? `${selectedProduct.name} (${selectedProduct.brand})`
+            : selectedProduct.name,
+        grams: safeGrams,
+        calories: Math.round((Number(selectedProduct.per100g?.calories) || 0) * factor),
+        protein: Number(((Number(selectedProduct.per100g?.protein) || 0) * factor).toFixed(1)),
+        fat: Number(((Number(selectedProduct.per100g?.fat) || 0) * factor).toFixed(1)),
+        carbs: Number(((Number(selectedProduct.per100g?.carbs) || 0) * factor).toFixed(1)),
+        source: selectedProduct.code ? 'openfoodfacts' : 'manual',
+        barcode: selectedProduct.code || null,
+      };
+      await callServerless('addFoodLogs', { items: [item] });
+      setSelectedProduct(null);
+      setQuery('');
+      setMode(null);
+      await onFoodsChanged();
+    } catch (err) {
+      setError(err.message || 'Не удалось добавить продукт');
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function handleAddManual(e) {
     e.preventDefault();
     if (!manual.name.trim() || !manual.calories) return;
-    await callServerless('addFoodLogs', {
-      items: [
-        {
-          mealType,
-          name: manual.name.trim(),
-          grams: 100,
-          calories: Number(manual.calories) || 0,
-          protein: Number(manual.protein) || 0,
-          fat: Number(manual.fat) || 0,
-          carbs: Number(manual.carbs) || 0,
-          source: 'manual',
-        },
-      ],
-    });
-    setManual({ name: '', calories: '', protein: '', fat: '', carbs: '' });
-    setMode(null);
-    onFoodsChanged();
+    setError('');
+    try {
+      const item = {
+        mealType,
+        name: manual.name.trim(),
+        grams: 100,
+        calories: Number(manual.calories) || 0,
+        protein: Number(manual.protein) || 0,
+        fat: Number(manual.fat) || 0,
+        carbs: Number(manual.carbs) || 0,
+        source: 'manual',
+      };
+      await saveCustomFood(item);
+      await callServerless('addFoodLogs', { items: [item] });
+      setManual({ name: '', calories: '', protein: '', fat: '', carbs: '' });
+      setMode(null);
+      await onFoodsChanged();
+    } catch (err) {
+      setError(err.message || 'Не удалось добавить продукт');
+    }
   }
 
   async function handleAnalyzePhoto() {
@@ -332,6 +354,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         {MEALS.map((m) => (
           <button
             key={m.id}
+            type="button"
             className={`pill ${mealType === m.id ? 'active' : ''}`}
             onClick={() => setMealType(m.id)}
           >
@@ -343,6 +366,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
       {/* 4 Input Modes */}
       <div className="quick-actions">
         <button
+          type="button"
           className={`quick-btn ${mode === 'search' ? 'active' : ''}`}
           onClick={() => {
             setMode(mode === 'search' ? null : 'search');
@@ -354,6 +378,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
           <span>Поиск / Ввод</span>
         </button>
         <button
+          type="button"
           className={`quick-btn ${mode === 'barcode' ? 'active' : ''}`}
           onClick={() => {
             setMode(mode === 'barcode' ? null : 'barcode');
@@ -364,6 +389,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
           <span>Штрихкод</span>
         </button>
         <button
+          type="button"
           className={`quick-btn ${mode === 'photo' ? 'active' : ''}`}
           onClick={() => {
             setMode(mode === 'photo' ? null : 'photo');
@@ -375,6 +401,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
           <span>Фото</span>
         </button>
         <button
+          type="button"
           className={`quick-btn ${mode === 'voice' ? 'active' : ''}`}
           onClick={() => {
             setMode(mode === 'voice' ? null : 'voice');
@@ -440,14 +467,20 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
                 <input
                   className="input"
                   type="number"
+                  inputMode="decimal"
                   min="1"
                   value={grams}
                   onChange={(e) => setGrams(e.target.value)}
                   style={{ maxWidth: 110 }}
                 />
                 <span className="muted">грамм</span>
-                <button className="btn" onClick={handleAddSelectedProduct}>
-                  <Plus size={16} /> Добавить
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={adding}
+                  onClick={handleAddSelectedProduct}
+                >
+                  <Plus size={16} /> {adding ? '...' : 'Добавить'}
                 </button>
               </div>
             </div>
@@ -480,7 +513,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
 
           <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '12px 0' }} />
           <div className="muted" style={{ marginBottom: 8 }}>
-            Или добавить вручную:
+            Или добавить вручную (сохранится в «Моё» для поиска, на 100г):
           </div>
           <form onSubmit={handleAddManual} style={{ display: 'grid', gap: 8 }}>
             <input
@@ -493,6 +526,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
               <input
                 className="input"
                 type="number"
+                inputMode="decimal"
                 placeholder="Ккал"
                 value={manual.calories}
                 onChange={(e) => setManual({ ...manual, calories: e.target.value })}
@@ -500,6 +534,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
               <input
                 className="input"
                 type="number"
+                inputMode="decimal"
                 placeholder="Б (г)"
                 value={manual.protein}
                 onChange={(e) => setManual({ ...manual, protein: e.target.value })}
@@ -507,6 +542,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
               <input
                 className="input"
                 type="number"
+                inputMode="decimal"
                 placeholder="Ж (г)"
                 value={manual.fat}
                 onChange={(e) => setManual({ ...manual, fat: e.target.value })}
@@ -514,6 +550,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
               <input
                 className="input"
                 type="number"
+                inputMode="decimal"
                 placeholder="У (г)"
                 value={manual.carbs}
                 onChange={(e) => setManual({ ...manual, carbs: e.target.value })}
@@ -555,7 +592,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
             value={photoDetails}
             onChange={(e) => setPhotoDetails(e.target.value)}
           />
-          <button className="btn" onClick={handleAnalyzePhoto} disabled={!photoFile || aiLoading}>
+          <button type="button" className="btn" onClick={handleAnalyzePhoto} disabled={!photoFile || aiLoading}>
             {aiLoading ? 'Распознаём...' : 'Распознать блюдо'}
           </button>
         </div>
@@ -565,7 +602,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
       {mode === 'voice' && (
         <div className="card" style={{ display: 'grid', gap: 10 }}>
           <strong>Голосовой ввод продуктов и блюд</strong>
-          <button className="btn" onClick={toggleVoiceRecording} disabled={aiLoading}>
+          <button type="button" className="btn" onClick={toggleVoiceRecording} disabled={aiLoading}>
             {recording ? (
               <>
                 <MicOff size={16} /> Остановить запись
@@ -585,6 +622,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
             onChange={(e) => setVoiceText(e.target.value)}
           />
           <button
+            type="button"
             className="btn btn-ghost"
             onClick={handleParseVoiceText}
             disabled={!voiceText.trim() || aiLoading}
@@ -599,7 +637,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         <div className="card">
           <div className="row" style={{ marginBottom: 8 }}>
             <strong>Распознанные продукты</strong>
-            <button className="btn btn-sm" onClick={handleSaveAiItems}>
+            <button type="button" className="btn btn-sm" onClick={handleSaveAiItems}>
               <Check size={15} /> Добавить всё
             </button>
           </div>
@@ -638,6 +676,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
                 </div>
               </div>
               <button
+                type="button"
                 className="icon-btn"
                 onClick={() => handleDelete(f.id)}
                 aria-label="Удалить"

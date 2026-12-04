@@ -13,6 +13,7 @@ import {
 export default function App() {
   const [tab, setTab] = useState('nutrition'); // 'nutrition' | 'workout'
   const [loading, setLoading] = useState(true);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [profile, setProfile] = useState({
     dailyCalorieGoal: 2200,
     proteinGoal: 150,
@@ -57,6 +58,39 @@ export default function App() {
     refreshState();
   }, [refreshState]);
 
+  useEffect(() => {
+    const isInputTag = (el) => {
+      if (!el) return false;
+      const tag = el.tagName;
+      return (tag === 'INPUT' && el.type !== 'file') || tag === 'TEXTAREA' || tag === 'SELECT';
+    };
+
+    const onFocusIn = (e) => {
+      if (isInputTag(e.target)) setKeyboardOpen(true);
+    };
+    const onFocusOut = () => {
+      setTimeout(() => {
+        if (!isInputTag(document.activeElement)) setKeyboardOpen(false);
+      }, 120);
+    };
+    const onViewportResize = () => {
+      if (window.visualViewport) {
+        const shrunk = window.visualViewport.height < window.innerHeight * 0.78;
+        if (!shrunk && !isInputTag(document.activeElement)) setKeyboardOpen(false);
+        else if (shrunk) setKeyboardOpen(true);
+      }
+    };
+
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
+    };
+  }, []);
+
   async function handleSaveSettings(e) {
     e.preventDefault();
     setLocalGeminiKey(geminiKey);
@@ -71,10 +105,11 @@ export default function App() {
         <div>
           <h1>{tab === 'nutrition' ? 'Питание' : 'Тренировки'}</h1>
           <div className="muted">
-            {isTelegramServerless() ? 'Telegram Serverless' : 'Локальный режим'}
+            {isTelegramServerless() ? 'Telegram Serverless' : 'Telegram CloudStorage'}
           </div>
         </div>
         <button
+          type="button"
           className="icon-btn"
           onClick={() => setShowSettings(!showSettings)}
           aria-label="Настройки"
@@ -132,7 +167,7 @@ export default function App() {
           </div>
 
           <div>
-            <div className="muted">Gemini API Key (для фото и голоса в превью)</div>
+            <div className="muted">Gemini API Key (для фото и голоса)</div>
             <input
               className="input"
               type="password"
@@ -161,24 +196,28 @@ export default function App() {
         />
       )}
 
-      <nav className="bottom-nav">
-        <div className="bottom-nav-inner">
-          <button
-            className={`nav-item ${tab === 'nutrition' ? 'active' : ''}`}
-            onClick={() => setTab('nutrition')}
-          >
-            <Utensils size={18} />
-            <span>Калории</span>
-          </button>
-          <button
-            className={`nav-item ${tab === 'workout' ? 'active' : ''}`}
-            onClick={() => setTab('workout')}
-          >
-            <Dumbbell size={18} />
-            <span>Тренировки</span>
-          </button>
-        </div>
-      </nav>
+      {!keyboardOpen && (
+        <nav className="bottom-nav">
+          <div className="bottom-nav-inner">
+            <button
+              type="button"
+              className={`nav-item ${tab === 'nutrition' ? 'active' : ''}`}
+              onClick={() => setTab('nutrition')}
+            >
+              <Utensils size={18} />
+              <span>Калории</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === 'workout' ? 'active' : ''}`}
+              onClick={() => setTab('workout')}
+            >
+              <Dumbbell size={18} />
+              <span>Тренировки</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
