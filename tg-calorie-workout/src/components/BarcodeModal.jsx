@@ -1,93 +1,92 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Quagga from '@ericblade/quagga2';
+import { BarcodeDetector } from 'barcode-detector/ponyfill';
 import { Camera, ScanBarcode, X } from 'lucide-react';
 import { lookupBarcode } from '../lib/openFoodFacts';
 
-const READERS = ['ean_reader', 'ean_8_reader', 'upc_reader', 'upc_e_reader', 'code_128_reader'];
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'];
 
 export default function BarcodeModal({ onSelectProduct, onClose }) {
   const [manualCode, setManualCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('Наведите камеру на штрихкод...');
   const [error, setError] = useState('');
-  const [cameraActive, setCameraActive] = useState(true);
-  const scannerRef = useRef(null);
-  const seenCountsRef = useRef({});
-  const lockedRef = useRef(false);
+  const [cameraReady, setCameraReady] = useState(false);
+
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const detectorRef = useRef(null);
+  const foundRef = useRef(false);
+
+  function stopCamera() {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraReady(false);
+  }
 
   useEffect(() => {
-    let mounted = true;
-    seenCountsRef.current = {};
-    lockedRef.current = false;
+    let cancelled = false;
+    let timerId = null;
 
-    if (!scannerRef.current) return;
-
-    Quagga.init(
-      {
-        inputStream: {
-          type: 'LiveStream',
-          target: scannerRef.current,
-          constraints: {
-            facingMode: 'environment',
+    async function initScanner() {
+      try {
+        detectorRef.current = new BarcodeDetector({ formats: FORMATS });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
             width: { ideal: 1280 },
             height: { ideal: 720 },
           },
-        },
-        locator: {
-          patchSize: 'medium',
-          halfSample: true,
-        },
-        numOfWorkers: 0,
-        frequency: 10,
-        decoder: {
-          readers: READERS,
-        },
-        locate: true,
-      },
-      (err) => {
-        if (!mounted) return;
-        if (err) {
-          setCameraActive(false);
-          setStatus('');
-          setError('Камера недоступна — сфотографируйте штрихкод или введите цифры вручную.');
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
           return;
         }
-        Quagga.start();
-      }
-    );
 
-    const handleDetected = (result) => {
-      if (!mounted || lockedRef.current) return;
-      const code = result?.codeResult?.code;
-      if (!code || code.length < 8) return;
-
-      const count = (seenCountsRef.current[code] || 0) + 1;
-      seenCountsRef.current[code] = count;
-
-      // Require 2 matching reads to prevent false positives
-      if (count >= 2) {
-        lockedRef.current = true;
-        setStatus(`Найден код: ${code}`);
-        try {
-          Quagga.stop();
-        } catch {
-          // ignore
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+          setCameraReady(true);
         }
-        setCameraActive(false);
-        handleLookup(code);
-      }
-    };
 
-    Quagga.onDetected(handleDetected);
+        const scanLoop = async () => {
+          if (cancelled || foundRef.current) return;
+          const video = videoRef.current;
+          if (video && video.readyState >= 2 && detectorRef.current) {
+            try {
+              const results = await detectorRef.current.detect(video);
+              if (results?.length > 0 && results[0].rawValue) {
+                foundRef.current = true;
+                const code = results[0].rawValue;
+                stopCamera();
+                await handleLookup(code);
+                return;
+              }
+            } catch {
+              // ignore transient frame decode error
+            }
+          }
+          timerId = setTimeout(scanLoop, 180);
+        };
+
+        timerId = setTimeout(scanLoop, 250);
+      } catch {
+        setCameraReady(false);
+        setStatus('');
+        setError('Камера недоступна — сфотографируйте штрихкод или введите цифры вручную.');
+      }
+    }
+
+    initScanner();
 
     return () => {
-      mounted = false;
-      Quagga.offDetected(handleDetected);
-      try {
-        Quagga.stop();
-      } catch {
-        // ignore
-      }
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      stopCamera();
     };
   }, []);
 
@@ -99,50 +98,38 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       const product = await lookupBarcode(code);
       onSelectProduct(product);
     } catch (err) {
+      foundRef.current = false;
       setError(err.message);
       setStatus('');
-      lockedRef.current = false;
     } finally {
       setLoading(false);
     }
   }
 
-  function handleScanPhoto(e) {
+  async function handleScanPhoto(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
     setLoading(true);
     setStatus('Распознаём штрихкод на фото...');
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result || '');
-      Quagga.decodeSingle(
-        {
-          src,
-          numOfWorkers: 0,
-          locate: true,
-          inputStream: { size: 1200 },
-          locator: { patchSize: 'medium', halfSample: false },
-          decoder: { readers: READERS },
-        },
-        (result) => {
-          const code = result?.codeResult?.code;
-          if (code) {
-            handleLookup(code);
-          } else {
-            setError('Штрихкод на фото не распознан. Попробуйте ближе/чётче или введите цифры.');
-            setStatus('');
-            setLoading(false);
-          }
-        }
-      );
-    };
-    reader.onerror = () => {
-      setError('Не удалось прочитать файл');
+    try {
+      const detector = detectorRef.current || new BarcodeDetector({ formats: FORMATS });
+      const bitmap = await createImageBitmap(file);
+      const results = await detector.detect(bitmap);
+      if (results?.length > 0 && results[0].rawValue) {
+        stopCamera();
+        await handleLookup(results[0].rawValue);
+        return;
+      }
+      setError('Штрихкод на фото не распознан. Попробуйте чётче или введите цифры ниже.');
+      setStatus('');
       setLoading(false);
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setError('Ошибка чтения фото. Введите цифры штрихкода вручную.');
+      setStatus('');
+      setLoading(false);
+    }
   }
 
   return (
@@ -151,28 +138,52 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
         <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <ScanBarcode size={18} /> Сканер штрихкода
         </strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => {
+            stopCamera();
+            onClose();
+          }}
+          aria-label="Закрыть"
+        >
           <X size={16} />
         </button>
       </div>
 
-      {cameraActive && (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          borderRadius: 10,
+          overflow: 'hidden',
+          marginBottom: 8,
+          background: '#000',
+          display: cameraReady ? 'block' : 'none',
+        }}
+      >
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          style={{ width: '100%', maxHeight: 260, objectFit: 'cover', display: 'block' }}
+        />
         <div
-          ref={scannerRef}
-          className="quagga-viewport"
           style={{
-            position: 'relative',
-            width: '100%',
-            height: 220,
+            position: 'absolute',
+            inset: '25% 10%',
+            border: '2px solid rgba(255,255,255,0.85)',
             borderRadius: 10,
-            overflow: 'hidden',
-            marginBottom: 8,
-            background: '#000',
+            pointerEvents: 'none',
           }}
         />
-      )}
+      </div>
 
-      {status && <div className="muted" style={{ marginBottom: 8 }}>{status}</div>}
+      {status && (
+        <div className="muted" style={{ marginBottom: 8 }}>
+          {status}
+        </div>
+      )}
 
       <label
         className="btn btn-ghost"
