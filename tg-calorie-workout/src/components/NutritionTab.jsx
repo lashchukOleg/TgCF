@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Mic,
@@ -9,6 +9,7 @@ import {
   Trash2,
   Check,
 } from 'lucide-react';
+import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
 import { callServerless } from '../lib/tgBridge';
 import BarcodeModal from './BarcodeModal';
@@ -33,12 +34,12 @@ function fileToBase64(file) {
 }
 
 export default function NutritionTab({ profile, foods, onFoodsChanged }) {
-  const [mode, setMode] = useState(null); // 'search' | 'barcode' | 'photo' | 'voice' | 'manual'
+  const [mode, setMode] = useState(null); // 'search' | 'barcode' | 'photo' | 'voice'
   const [mealType, setMealType] = useState('lunch');
 
-  // Open Food Facts search
+  // Open Food Facts + instant autocomplete search
   const [query, setQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
+  const [remoteResults, setRemoteResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [grams, setGrams] = useState(100);
@@ -62,6 +63,47 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
 
   const [error, setError] = useState('');
 
+  // Instant local suggestions from the 1st character
+  const instantMatches = useMemo(() => matchCommonFoods(query), [query]);
+
+  // Live debounced Open Food Facts search from 2+ characters
+  useEffect(() => {
+    if (mode !== 'search' || selectedProduct) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setRemoteResults([]);
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      setError('');
+      try {
+        const list = await searchOpenFoodFacts(trimmed, { signal: controller.signal });
+        setRemoteResults(list);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(err.message);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, mode, selectedProduct]);
+
+  const combinedResults = useMemo(() => {
+    const seen = new Set(instantMatches.map((m) => m.name.toLowerCase()));
+    const filteredRemote = remoteResults.filter((r) => !seen.has(r.name.toLowerCase()));
+    return [...instantMatches, ...filteredRemote];
+  }, [instantMatches, remoteResults]);
+
   const totals = useMemo(() => {
     return foods.reduce(
       (acc, f) => ({
@@ -74,16 +116,19 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     );
   }, [foods]);
 
-  const calPct = Math.min(100, Math.round((totals.calories / (profile.dailyCalorieGoal || 2200)) * 100));
+  const calPct = Math.min(
+    100,
+    Math.round((totals.calories / (profile.dailyCalorieGoal || 2200)) * 100)
+  );
 
-  async function handleSearch(e) {
+  async function handleSearchSubmit(e) {
     e.preventDefault();
     if (!query.trim()) return;
     setError('');
     setSearching(true);
     try {
       const list = await searchOpenFoodFacts(query);
-      setSearchResults(list);
+      setRemoteResults(list);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -96,9 +141,10 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     const factor = (Number(grams) || 100) / 100;
     const item = {
       mealType,
-      name: selectedProduct.brand
-        ? `${selectedProduct.name} (${selectedProduct.brand})`
-        : selectedProduct.name,
+      name:
+        selectedProduct.brand && selectedProduct.brand !== 'База продуктов'
+          ? `${selectedProduct.name} (${selectedProduct.brand})`
+          : selectedProduct.name,
       grams: Number(grams) || 100,
       calories: Math.round(selectedProduct.per100g.calories * factor),
       protein: Number((selectedProduct.per100g.protein * factor).toFixed(1)),
@@ -109,6 +155,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     };
     await callServerless('addFoodLogs', { items: [item] });
     setSelectedProduct(null);
+    setQuery('');
     setMode(null);
     onFoodsChanged();
   }
@@ -299,6 +346,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
           className={`quick-btn ${mode === 'search' ? 'active' : ''}`}
           onClick={() => {
             setMode(mode === 'search' ? null : 'search');
+            setSelectedProduct(null);
             setError('');
           }}
         >
@@ -357,20 +405,29 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         />
       )}
 
-      {/* Search OpenFoodFacts + Manual */}
+      {/* Search OpenFoodFacts + Instant Autocomplete + Manual */}
       {mode === 'search' && (
         <div className="card">
-          <form onSubmit={handleSearch} className="row" style={{ marginBottom: 10 }}>
+          <form onSubmit={handleSearchSubmit} className="row" style={{ marginBottom: 8 }}>
             <input
               className="input"
-              placeholder="Поиск в Open Food Facts (например: творог)"
+              placeholder="Начните вводить продукт (напр. твор, кур, греч)..."
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (selectedProduct) setSelectedProduct(null);
+              }}
             />
             <button className="btn" type="submit" disabled={searching}>
               {searching ? '...' : 'Найти'}
             </button>
           </form>
+
+          {searching && (
+            <div className="muted" style={{ marginBottom: 6 }}>
+              Ищем ещё варианты в Open Food Facts...
+            </div>
+          )}
 
           {selectedProduct ? (
             <div style={{ padding: 10, background: 'var(--bg)', borderRadius: 10 }}>
@@ -395,11 +452,11 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
               </div>
             </div>
           ) : (
-            searchResults.length > 0 && (
-              <div>
-                {searchResults.map((p, idx) => (
+            combinedResults.length > 0 && (
+              <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+                {combinedResults.map((p, idx) => (
                   <div
-                    key={`${p.code}-${idx}`}
+                    key={`${p.code || 'local'}-${idx}`}
                     className="list-item"
                     style={{ cursor: 'pointer' }}
                     onClick={() => {
@@ -411,7 +468,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
                       <div style={{ fontWeight: 500 }}>{p.name}</div>
                       <div className="muted">
                         {p.brand ? `${p.brand} · ` : ''}
-                        {p.per100g.calories} ккал / 100г
+                        {p.per100g.calories} ккал / 100г (Б {p.per100g.protein} · Ж {p.per100g.fat} · У {p.per100g.carbs})
                       </div>
                     </div>
                     <Plus size={16} />

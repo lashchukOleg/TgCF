@@ -1,4 +1,5 @@
 const OFF_BASE = 'https://world.openfoodfacts.org';
+const OFF_SEARCH = 'https://search.openfoodfacts.org';
 
 function normalizeProduct(p) {
   if (!p) return null;
@@ -11,18 +12,18 @@ function normalizeProduct(p) {
   return {
     code: p.code || '',
     name: p.product_name_ru || p.product_name || p.generic_name || 'Без названия',
-    brand: p.brands || '',
+    brand: Array.isArray(p.brands) ? p.brands.join(', ') : p.brands || '',
     per100g: {
       calories: Math.round(kcal) || 0,
-      protein: Number((n.proteins_100g || 0).toFixed(1)),
-      fat: Number((n.fat_100g || 0).toFixed(1)),
-      carbs: Number((n.carbohydrates_100g || 0).toFixed(1)),
+      protein: Number((Number(n.proteins_100g) || 0).toFixed(1)),
+      fat: Number((Number(n.fat_100g) || 0).toFixed(1)),
+      carbs: Number((Number(n.carbohydrates_100g) || 0).toFixed(1)),
     },
   };
 }
 
 export async function lookupBarcode(barcode) {
-  const clean = String(barcode || '').trim();
+  const clean = String(barcode || '').trim().replace(/\s+/g, '');
   if (!clean) throw new Error('Введите штрихкод');
 
   const url = `${OFF_BASE}/api/v2/product/${encodeURIComponent(clean)}?fields=code,product_name,product_name_ru,generic_name,brands,nutriments`;
@@ -31,19 +32,38 @@ export async function lookupBarcode(barcode) {
 
   const data = await res.json();
   if (data.status !== 1 || !data.product) {
-    throw new Error('Продукт с таким штрихкодом не найден в базе Open Food Facts');
+    throw new Error(`Продукт со штрихкодом ${clean} не найден в Open Food Facts`);
   }
   return normalizeProduct(data.product);
 }
 
-export async function searchOpenFoodFacts(query) {
+export async function searchOpenFoodFacts(query, { signal } = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
 
+  // 1. Try fast Search-a-licious API first
+  try {
+    const fastUrl = `${OFF_SEARCH}/search?q=${encodeURIComponent(q)}&page_size=12&fields=code,product_name,product_name_ru,generic_name,brands,nutriments`;
+    const fastRes = await fetch(fastUrl, { signal });
+    if (fastRes.ok) {
+      const fastData = await fastRes.json();
+      const hits = (fastData.hits || [])
+        .map(normalizeProduct)
+        .filter((p) => p && p.name && p.name !== 'Без названия');
+      if (hits.length > 0) return hits;
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    // fall through to cgi/search.pl
+  }
+
+  // 2. Fallback to classic Open Food Facts search endpoint
   const url = `${OFF_BASE}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=12&fields=code,product_name,product_name_ru,generic_name,brands,nutriments`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Ошибка поиска Open Food Facts (${res.status})`);
 
   const data = await res.json();
-  return (data.products || []).map(normalizeProduct).filter((p) => p && p.name);
+  return (data.products || [])
+    .map(normalizeProduct)
+    .filter((p) => p && p.name && p.name !== 'Без названия');
 }
