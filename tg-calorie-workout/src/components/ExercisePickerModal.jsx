@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Dumbbell, Plus, Search } from 'lucide-react';
 import { EXERCISE_CATALOG } from '../data/workoutPresets';
+import { haptic } from '../lib/tgUi';
+import { EmptyState, Sheet } from './ui';
 
 const MUSCLE_FILTERS = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс'];
 
@@ -22,6 +24,7 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
   function handleAddCustom(e) {
     e.preventDefault();
     if (!customName.trim()) return;
+    haptic.success();
     onSelect({
       id: `custom_${Date.now()}`,
       name: customName.trim(),
@@ -33,92 +36,46 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
   }
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 90,
-        background: 'var(--bg)',
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '16px 16px 88px',
-        maxWidth: 520,
-        margin: '0 auto',
-      }}
-    >
-      <div className="row" style={{ marginBottom: 12 }}>
-        <strong style={{ fontSize: 18 }}>Выберите упражнение</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
-          <X size={18} />
-        </button>
-      </div>
+    <Sheet title="Выберите упражнение" tall onClose={onClose}>
+      <div className="stack-sm">
+        <div className="search-field">
+          <Search size={17} />
+          <input
+            className="input"
+            placeholder="Поиск упражнения…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
 
-      {/* Search */}
-      <div style={{ position: 'relative', marginBottom: 10 }}>
-        <Search
-          size={16}
-          style={{
-            position: 'absolute',
-            left: 12,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            color: 'var(--hint)',
-          }}
-        />
-        <input
-          className="input"
-          placeholder="Поиск упражнения..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ paddingLeft: 36 }}
-        />
-      </div>
+        <div className="chip-row">
+          {MUSCLE_FILTERS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`chip chip-sm ${muscle === m ? 'active' : ''}`}
+              onClick={() => {
+                if (muscle !== m) haptic.select();
+                setMuscle(m);
+              }}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
 
-      {/* Muscle filter pills */}
-      <div className="pill-tabs" style={{ marginBottom: 12 }}>
-        {MUSCLE_FILTERS.map((m) => (
-          <button
-            key={m}
-            type="button"
-            className={`pill ${muscle === m ? 'active' : ''}`}
-            onClick={() => setMuscle(m)}
-          >
-            {m}
-          </button>
-        ))}
-      </div>
-
-      {/* Scrollable list */}
-      <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 8, alignContent: 'start' }}>
-        {/* Custom exercise dashed button (matching Screenshot 4) */}
         {!showCustom ? (
-          <button
-            type="button"
-            onClick={() => setShowCustom(true)}
-            style={{
-              textAlign: 'left',
-              padding: '12px 14px',
-              borderRadius: 12,
-              border: '1.5px dashed var(--accent)',
-              background: 'rgba(245, 158, 11, 0.06)',
-              color: 'var(--text)',
-              cursor: 'pointer',
-            }}
-          >
-            <div style={{ fontWeight: 600, color: 'var(--accent)' }}>+ Своё упражнение</div>
-            <div className="muted" style={{ fontSize: 12 }}>
-              Добавить упражнение, которого нет в списке
+          <button type="button" className="dashed-action" onClick={() => setShowCustom(true)}>
+            <div className="dashed-action-title">
+              <Plus size={16} /> Своё упражнение
             </div>
+            <div className="muted text-xs">Добавить упражнение, которого нет в списке</div>
           </button>
         ) : (
-          <form
-            onSubmit={handleAddCustom}
-            className="card"
-            style={{ marginBottom: 0, display: 'grid', gap: 8 }}
-          >
+          <form onSubmit={handleAddCustom} className="tile stack-sm">
             <input
               className="input"
-              placeholder="Название упражнения..."
+              placeholder="Название упражнения…"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
               autoFocus
@@ -134,39 +91,38 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
           </form>
         )}
 
-        {filtered.map((ex) => {
-          const prev = getLastWeight ? getLastWeight(ex.name) : null;
-          return (
-            <button
-              key={ex.id}
-              type="button"
-              onClick={() => onSelect(ex)}
-              style={{
-                textAlign: 'left',
-                padding: '12px 14px',
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                background: 'var(--bg-sec)',
-                color: 'var(--text)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{ex.name}</div>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {ex.muscle}
-                  {prev ? ` · Прошлый раз: ${prev.weightKg} кг × ${prev.reps}` : ''}
-                </div>
-              </div>
-              <Plus size={16} style={{ color: 'var(--hint)', flexShrink: 0 }} />
-            </button>
-          );
-        })}
+        <div>
+          {filtered.length === 0 ? (
+            <EmptyState icon={Dumbbell} title="Ничего не найдено">
+              Попробуйте другой фильтр или добавьте своё упражнение
+            </EmptyState>
+          ) : (
+            filtered.map((ex) => {
+              const prev = getLastWeight ? getLastWeight(ex.name) : null;
+              return (
+                <button
+                  key={ex.id}
+                  type="button"
+                  className="list-btn"
+                  onClick={() => {
+                    haptic.tap();
+                    onSelect(ex);
+                  }}
+                >
+                  <div className="grow">
+                    <div className="item-title">{ex.name}</div>
+                    <div className="muted text-xs">
+                      {ex.muscle}
+                      {prev ? ` · Прошлый раз: ${prev.weightKg} кг × ${prev.reps}` : ''}
+                    </div>
+                  </div>
+                  <Plus size={18} className="plus" />
+                </button>
+              );
+            })
+          )}
+        </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

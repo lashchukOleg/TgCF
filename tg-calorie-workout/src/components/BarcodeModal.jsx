@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import Quagga from '@ericblade/quagga2';
 import { Camera, Keyboard, X } from 'lucide-react';
 import { lookupBarcode } from '../lib/openFoodFacts';
+import { haptic, useBackButton } from '../lib/tgUi';
+import { Spinner } from './ui';
 
 const READERS = ['ean_reader', 'ean_8_reader', 'upc_reader', 'upc_e_reader', 'code_128_reader'];
 
@@ -14,6 +16,8 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
   const scannerRef = useRef(null);
   const seenCountsRef = useRef({});
   const lockedRef = useRef(false);
+
+  useBackButton(onClose);
 
   useEffect(() => {
     let mounted = true;
@@ -66,6 +70,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
 
       if (count >= 2) {
         lockedRef.current = true;
+        haptic.success();
         setStatus(`Найден код: ${code}`);
         try {
           Quagga.stop();
@@ -97,6 +102,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       const product = await lookupBarcode(code);
       onSelectProduct(product);
     } catch (err) {
+      haptic.error();
       setError(err.message);
       setStatus('');
       lockedRef.current = false;
@@ -144,113 +150,25 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
   }
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 100,
-        background: '#000',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      {/* Full-screen live camera */}
-      <div
-        ref={scannerRef}
-        className="quagga-viewport"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          overflow: 'hidden',
-        }}
-      />
+    <div className="scanner">
+      {/* Камера на весь экран */}
+      <div ref={scannerRef} className="quagga-viewport" />
 
-      {/* Centered scan frame */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          width: '80%',
-          maxWidth: 320,
-          height: 150,
-          border: '2px solid rgba(255,255,255,0.9)',
-          borderRadius: 16,
-          boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)',
-          pointerEvents: 'none',
-        }}
-      />
+      {/* Рамка с бегущей линией */}
+      <div className="scanner-frame" />
 
-      {/* Top bar */}
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 2,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '16px',
-        }}
-      >
-        <div
-          style={{
-            background: 'rgba(0,0,0,0.65)',
-            color: '#fff',
-            padding: '6px 12px',
-            borderRadius: 999,
-            fontSize: 13,
-          }}
-        >
+      <div className="scanner-top">
+        <div className="glass glass-pill">
+          {loading && <Spinner />}
           {status || 'Сканер штрихкода'}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Закрыть"
-          style={{
-            background: 'rgba(0,0,0,0.65)',
-            color: '#fff',
-            border: '1px solid rgba(255,255,255,0.25)',
-            width: 38,
-            height: 38,
-            borderRadius: '50%',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-          }}
-        >
+        <button type="button" className="icon-btn glass-btn" onClick={onClose} aria-label="Закрыть">
           <X size={20} />
         </button>
       </div>
 
-      {/* Bottom controls */}
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 2,
-          marginTop: 'auto',
-          padding: '16px 16px max(24px, env(safe-area-inset-bottom))',
-          display: 'grid',
-          gap: 10,
-        }}
-      >
-        {error && (
-          <div
-            style={{
-              background: 'rgba(220,38,38,0.9)',
-              color: '#fff',
-              padding: '8px 12px',
-              borderRadius: 10,
-              fontSize: 13,
-            }}
-          >
-            {error}
-          </div>
-        )}
+      <div className="scanner-bottom">
+        {error && <div className="scanner-error">{error}</div>}
 
         {showManual && (
           <form
@@ -258,38 +176,26 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
               e.preventDefault();
               handleLookup(manualCode);
             }}
-            className="row"
-            style={{
-              background: 'rgba(20,20,20,0.9)',
-              padding: 10,
-              borderRadius: 12,
-            }}
+            className="row glass"
+            style={{ padding: 10, borderRadius: 'var(--radius)' }}
           >
             <input
-              className="input"
+              className="input num"
               inputMode="numeric"
               placeholder="Цифры штрихкода"
+              autoFocus
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
             />
             <button className="btn" type="submit" disabled={loading || !manualCode.trim()}>
-              {loading ? '...' : 'Найти'}
+              {loading ? <Spinner /> : 'Найти'}
             </button>
           </form>
         )}
 
         <div className="row" style={{ gap: 8 }}>
-          <label
-            className="btn"
-            style={{
-              flex: 1,
-              background: 'rgba(255,255,255,0.18)',
-              color: '#fff',
-              backdropFilter: 'blur(8px)',
-              cursor: 'pointer',
-            }}
-          >
-            <Camera size={16} /> По фото
+          <label className="btn glass-btn grow" style={{ cursor: 'pointer' }}>
+            <Camera size={17} /> По фото
             <input
               type="file"
               accept="image/*"
@@ -300,16 +206,13 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
           </label>
           <button
             type="button"
-            className="btn"
-            style={{
-              flex: 1,
-              background: 'rgba(255,255,255,0.18)',
-              color: '#fff',
-              backdropFilter: 'blur(8px)',
+            className="btn glass-btn grow"
+            onClick={() => {
+              haptic.tap();
+              setShowManual(!showManual);
             }}
-            onClick={() => setShowManual(!showManual)}
           >
-            <Keyboard size={16} /> Ввести цифры
+            <Keyboard size={17} /> Ввести цифры
           </button>
         </div>
       </div>

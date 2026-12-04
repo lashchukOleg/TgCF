@@ -1,20 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
+  ChevronLeft,
   Mic,
-  MicOff,
+  Pencil,
   Plus,
   ScanBarcode,
   Search,
+  Sparkles,
+  Square,
   Trash2,
-  Check,
-  Pencil,
+  Utensils,
   X,
 } from 'lucide-react';
 import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
 import { callServerless, getCustomFoods, saveCustomFood } from '../lib/tgBridge';
+import { haptic } from '../lib/tgUi';
+import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
+import { EmptyState, GramsControl, MacroSummary, Sheet, Spinner } from './ui';
 
 const MEALS = [
   { id: 'breakfast', label: 'Завтрак' },
@@ -23,41 +29,44 @@ const MEALS = [
   { id: 'snack', label: 'Перекус' },
 ];
 
+function mealLabel(id) {
+  return MEALS.find((m) => m.id === id)?.label || id;
+}
+
 function lerpChannel(a, b, t) {
   return Math.round(a + (b - a) * t);
 }
 
+// Серый → зелёный (норма) → красный (перебор)
 function getMacroStyle(current, goal) {
   const safeGoal = Math.max(1, Number(goal) || 1);
   const ratio = Math.max(0, (Number(current) || 0) / safeGoal);
 
-  // Gray (128,134,145) -> Green (16,185,129) -> Red (239,68,68)
   let r;
   let g;
   let b;
   if (ratio <= 1) {
     const t = Math.pow(ratio, 0.85);
-    r = lerpChannel(128, 16, t);
-    g = lerpChannel(134, 185, t);
-    b = lerpChannel(145, 129, t);
+    r = lerpChannel(128, 34, t);
+    g = lerpChannel(134, 168, t);
+    b = lerpChannel(145, 97, t);
   } else {
     const t = Math.min(1, (ratio - 1) / 0.35);
-    r = lerpChannel(16, 239, t);
-    g = lerpChannel(185, 68, t);
-    b = lerpChannel(129, 68, t);
+    r = lerpChannel(34, 229, t);
+    g = lerpChannel(168, 72, t);
+    b = lerpChannel(97, 77, t);
   }
 
-  const color = `rgb(${r}, ${g}, ${b})`;
-  const bgAlpha = ratio > 0.1 ? Math.min(0.14, 0.04 + ratio * 0.07) : 0;
-  const borderAlpha = ratio > 0.1 ? Math.min(0.6, 0.18 + ratio * 0.35) : 0.16;
-
+  const active = ratio > 0.1;
   return {
-    color,
+    color: active ? `rgb(${r}, ${g}, ${b})` : 'var(--hint)',
     fillWidth: `${Math.min(100, Math.round(ratio * 100))}%`,
-    cardStyle: {
-      borderColor: ratio > 0.1 ? `rgba(${r}, ${g}, ${b}, ${borderAlpha})` : undefined,
-      background: ratio > 0.1 ? `rgba(${r}, ${g}, ${b}, ${bgAlpha})` : undefined,
-    },
+    cardStyle: active
+      ? {
+          borderColor: `rgba(${r}, ${g}, ${b}, ${Math.min(0.55, 0.15 + ratio * 0.3)})`,
+          background: `rgba(${r}, ${g}, ${b}, ${Math.min(0.14, 0.04 + ratio * 0.07)})`,
+        }
+      : undefined,
   };
 }
 
@@ -73,22 +82,29 @@ function fileToBase64(file) {
   });
 }
 
+function productTitle(p) {
+  return p.brand && p.brand !== 'База продуктов' && p.brand !== 'Моё'
+    ? `${p.name} (${p.brand})`
+    : p.name;
+}
+
 export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   const [mode, setMode] = useState(null); // 'search' | 'barcode' | null
   const [mealType, setMealType] = useState('lunch');
 
-  // Open Food Facts + instant autocomplete search
+  // Поиск: мгновенный локальный + Open Food Facts
   const [query, setQuery] = useState('');
   const [remoteResults, setRemoteResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [grams, setGrams] = useState(100);
+  const [grams, setGrams] = useState('100');
   const [adding, setAdding] = useState(false);
 
-  // Manual entry
+  // Ручной ввод
+  const [showManual, setShowManual] = useState(false);
   const [manual, setManual] = useState({ name: '', calories: '', protein: '', fat: '', carbs: '' });
 
-  // Direct Photo & Voice states (no intermediate form!)
+  // Фото и голос
   const photoInputRef = useRef(null);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -96,15 +112,13 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
-  // Confirmation modal/card for AI (photo/voice) or scanned barcode
-  const [aiConfirm, setAiConfirm] = useState(null); // { source: 'photo'|'voice', items: [...], note?: string }
-  const [barcodeConfirm, setBarcodeConfirm] = useState(null); // product object
+  // Подтверждения
+  const [aiConfirm, setAiConfirm] = useState(null); // { source, items, note }
+  const [barcodeConfirm, setBarcodeConfirm] = useState(null);
 
-  // Inline grams edit for already logged foods
+  // Правка граммовки в дневнике
   const [editingId, setEditingId] = useState(null);
   const [editGrams, setEditGrams] = useState('');
-
-  const [error, setError] = useState('');
 
   const instantMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -127,12 +141,11 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
-      setError('');
       try {
         const list = await searchOpenFoodFacts(trimmed, { signal: controller.signal });
         setRemoteResults(list);
       } catch (err) {
-        if (err.name !== 'AbortError') setError(err.message);
+        if (err.name !== 'AbortError') toast.error(err.message);
       } finally {
         setSearching(false);
       }
@@ -162,39 +175,48 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     );
   }, [foods]);
 
-  const calPct = Math.min(
-    100,
-    Math.round((totals.calories / (profile.dailyCalorieGoal || 2200)) * 100)
-  );
+  const foodsByMeal = useMemo(() => {
+    const known = new Set(MEALS.map((m) => m.id));
+    const groups = [
+      ...MEALS,
+      { id: '__other', label: 'Другое', match: (f) => !known.has(f.mealType) },
+    ];
+    return groups
+      .map((m) => {
+        const items = foods.filter(m.match || ((f) => f.mealType === m.id));
+        return { ...m, items, kcal: items.reduce((a, f) => a + (Number(f.calories) || 0), 0) };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [foods]);
 
-  async function handleSearchSubmit(e) {
-    e.preventDefault();
-    if (!query.trim()) return;
-    setError('');
-    setSearching(true);
-    try {
-      const list = await searchOpenFoodFacts(query);
-      setRemoteResults(list);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSearching(false);
-    }
+  const goal = profile.dailyCalorieGoal || 2200;
+  const calPct = Math.min(100, Math.round((totals.calories / goal) * 100));
+  const remaining = Math.round(goal - totals.calories);
+  const isOver = remaining < 0;
+
+  function openSearch() {
+    haptic.tap();
+    setMode('search');
+    setSelectedProduct(null);
+    setShowManual(false);
+  }
+
+  function closeSearch() {
+    setMode(null);
+    setSelectedProduct(null);
+    setQuery('');
+    setRemoteResults([]);
   }
 
   async function addNormalizedProduct(product, targetGrams) {
     if (!product || adding) return;
-    setError('');
     setAdding(true);
     try {
       const safeGrams = Math.max(1, Number(targetGrams) || 100);
       const factor = safeGrams / 100;
       const item = {
         mealType,
-        name:
-          product.brand && product.brand !== 'База продуктов' && product.brand !== 'Моё'
-            ? `${product.name} (${product.brand})`
-            : product.name,
+        name: productTitle(product),
         grams: safeGrams,
         calories: Math.round((Number(product.per100g?.calories) || 0) * factor),
         protein: Number(((Number(product.per100g?.protein) || 0) * factor).toFixed(1)),
@@ -204,13 +226,12 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         barcode: product.code || null,
       };
       await callServerless('addFoodLogs', { items: [item] });
-      setSelectedProduct(null);
       setBarcodeConfirm(null);
-      setQuery('');
-      setMode(null);
+      closeSearch();
+      toast.success(`Добавлено в «${mealLabel(mealType)}»`);
       await onFoodsChanged();
     } catch (err) {
-      setError(err.message || 'Не удалось добавить продукт');
+      toast.error(err.message || 'Не удалось добавить продукт');
     } finally {
       setAdding(false);
     }
@@ -219,7 +240,6 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   async function handleAddManual(e) {
     e.preventDefault();
     if (!manual.name.trim() || !manual.calories) return;
-    setError('');
     try {
       const item = {
         mealType,
@@ -234,10 +254,11 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
       await saveCustomFood(item);
       await callServerless('addFoodLogs', { items: [item] });
       setManual({ name: '', calories: '', protein: '', fat: '', carbs: '' });
-      setMode(null);
+      closeSearch();
+      toast.success('Продукт добавлен и сохранён в «Моё»');
       await onFoodsChanged();
     } catch (err) {
-      setError(err.message || 'Не удалось добавить продукт');
+      toast.error(err.message || 'Не удалось добавить продукт');
     }
   }
 
@@ -245,7 +266,6 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setError('');
     setMode(null);
     setPhotoLoading(true);
     try {
@@ -255,12 +275,13 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         mimeType: file.type || 'image/jpeg',
       });
       if (!res?.items?.length) {
-        setError('Не удалось распознать блюда на фото.');
+        toast.error('Не удалось распознать блюда на фото');
       } else {
+        haptic.success();
         setAiConfirm({ source: 'photo', items: res.items, note: res.note || '' });
       }
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setPhotoLoading(false);
     }
@@ -268,12 +289,12 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
 
   async function handleDirectVoiceToggle() {
     if (recording) {
+      haptic.tap();
       mediaRecorderRef.current?.stop();
       setRecording(false);
       return;
     }
 
-    setError('');
     setMode(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -293,39 +314,49 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
             mimeType: blob.type || 'audio/webm',
           });
           if (!res?.items?.length) {
-            setError('Не удалось разобрать продукты из записи.');
+            toast.error('Не удалось разобрать продукты из записи');
           } else {
+            haptic.success();
             setAiConfirm({
               source: 'voice',
               items: res.items,
-              note: res.transcript ? `Распознано: «${res.transcript}»` : '',
+              note: res.transcript ? `«${res.transcript}»` : '',
             });
           }
         } catch (err) {
-          setError(err.message);
+          toast.error(err.message);
         } finally {
           setVoiceLoading(false);
         }
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
+      haptic.tap();
       setRecording(true);
     } catch {
-      setError('Доступ к микрофону запрещён или недоступен.');
+      toast.error('Доступ к микрофону запрещён или недоступен');
     }
   }
 
   async function handleConfirmAiItems() {
-    if (!aiConfirm?.items?.length) return;
-    await callServerless('addFoodLogs', {
-      items: aiConfirm.items.map((it) => ({
-        ...it,
-        mealType,
-        source: aiConfirm.source,
-      })),
-    });
-    setAiConfirm(null);
-    onFoodsChanged();
+    if (!aiConfirm?.items?.length || adding) return;
+    setAdding(true);
+    try {
+      await callServerless('addFoodLogs', {
+        items: aiConfirm.items.map((it) => ({
+          ...it,
+          mealType,
+          source: aiConfirm.source,
+        })),
+      });
+      toast.success(`Добавлено: ${aiConfirm.items.length} в «${mealLabel(mealType)}»`);
+      setAiConfirm(null);
+      await onFoodsChanged();
+    } catch (err) {
+      toast.error(err.message || 'Не удалось добавить');
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function handleSaveGramsEdit(foodItem) {
@@ -333,26 +364,40 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     if (!newGrams) return;
     const oldGrams = Math.max(1, Number(foodItem.grams) || 100);
     const ratio = newGrams / oldGrams;
-    await callServerless('updateFoodLog', {
-      id: foodItem.id,
-      grams: newGrams,
-      calories: Math.round((Number(foodItem.calories) || 0) * ratio),
-      protein: Number(((Number(foodItem.protein) || 0) * ratio).toFixed(1)),
-      fat: Number(((Number(foodItem.fat) || 0) * ratio).toFixed(1)),
-      carbs: Number(((Number(foodItem.carbs) || 0) * ratio).toFixed(1)),
-    });
-    setEditingId(null);
-    onFoodsChanged();
+    try {
+      await callServerless('updateFoodLog', {
+        id: foodItem.id,
+        grams: newGrams,
+        calories: Math.round((Number(foodItem.calories) || 0) * ratio),
+        protein: Number(((Number(foodItem.protein) || 0) * ratio).toFixed(1)),
+        fat: Number(((Number(foodItem.fat) || 0) * ratio).toFixed(1)),
+        carbs: Number(((Number(foodItem.carbs) || 0) * ratio).toFixed(1)),
+      });
+      haptic.success();
+      setEditingId(null);
+      onFoodsChanged();
+    } catch (err) {
+      toast.error(err.message || 'Не удалось сохранить');
+    }
   }
 
-  async function handleDelete(id) {
-    await callServerless('deleteFoodLog', { id });
-    onFoodsChanged();
+  async function handleDelete(f) {
+    haptic.tap();
+    try {
+      await callServerless('deleteFoodLog', { id: f.id });
+      toast.info(`Удалено: ${f.name}`);
+      onFoodsChanged();
+    } catch (err) {
+      toast.error(err.message || 'Не удалось удалить');
+    }
   }
+
+  const aiTotalKcal = aiConfirm
+    ? Math.round(aiConfirm.items.reduce((a, it) => a + (Number(it.calories) || 0), 0))
+    : 0;
 
   return (
     <div>
-      {/* Hidden direct photo input */}
       <input
         ref={photoInputRef}
         type="file"
@@ -362,28 +407,29 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         onChange={handleDirectPhotoSelect}
       />
 
-      {/* Daily Summary */}
+      {/* Сводка дня */}
       <div className="card">
-        <div className="row" style={{ marginBottom: 8 }}>
+        <div className="row" style={{ alignItems: 'flex-end', marginBottom: 10 }}>
           <div>
-            <div className="muted">Калории сегодня</div>
-            <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em' }}>
-              {Math.round(totals.calories)}{' '}
-              <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>
-                / {profile.dailyCalorieGoal} ккал
+            <div className="muted">Съедено сегодня</div>
+            <div className="kcal-big num">
+              {Math.round(totals.calories)}
+              <span className="muted" style={{ fontSize: 15, fontWeight: 500, letterSpacing: 0 }}>
+                {' '}
+                / {goal} ккал
               </span>
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div className="muted">Осталось</div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>
-              {Math.max(0, Math.round(profile.dailyCalorieGoal - totals.calories))} ккал
+            <div className="muted">{isOver ? 'Сверх нормы' : 'Осталось'}</div>
+            <div className={`strong num ${isOver ? 'text-danger' : ''}`} style={{ fontSize: 17 }}>
+              {Math.abs(remaining)} ккал
             </div>
           </div>
         </div>
 
         <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${calPct}%` }} />
+          <div className={`progress-fill ${isOver ? 'is-over' : ''}`} style={{ width: `${calPct}%` }} />
         </div>
 
         <div className="macro-grid">
@@ -395,16 +441,13 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
             const st = getMacroStyle(m.val, m.goal);
             return (
               <div key={m.label} className="macro-item" style={st.cardStyle}>
-                <div className="muted">{m.label}</div>
-                <div style={{ margin: '2px 0 6px' }}>
-                  <strong style={{ color: st.color }}>{m.val.toFixed(0)}г</strong>{' '}
-                  <span className="muted">/ {m.goal}</span>
+                <div className="muted text-xs">{m.label}</div>
+                <div className="num" style={{ margin: '1px 0 6px' }}>
+                  <strong style={{ color: st.color, fontSize: 16 }}>{m.val.toFixed(0)}</strong>
+                  <span className="muted"> / {m.goal} г</span>
                 </div>
-                <div className="progress-track" style={{ height: 4 }}>
-                  <div
-                    className="progress-fill"
-                    style={{ width: st.fillWidth, background: st.color }}
-                  />
+                <div className="progress-track thin">
+                  <div className="progress-fill" style={{ width: st.fillWidth, background: st.color }} />
                 </div>
               </div>
             );
@@ -412,369 +455,396 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         </div>
       </div>
 
-      {/* Meal selector */}
-      <div className="pill-tabs">
+      {/* Приём пищи */}
+      <div className="section-label" style={{ paddingLeft: 4 }}>
+        Добавить в приём пищи
+      </div>
+      <div className="chip-row" style={{ marginBottom: 10 }}>
         {MEALS.map((m) => (
           <button
             key={m.id}
             type="button"
-            className={`pill ${mealType === m.id ? 'active' : ''}`}
-            onClick={() => setMealType(m.id)}
+            className={`chip ${mealType === m.id ? 'active' : ''}`}
+            onClick={() => {
+              if (mealType !== m.id) haptic.select();
+              setMealType(m.id);
+            }}
           >
             {m.label}
           </button>
         ))}
       </div>
 
-      {/* 4 Input Modes */}
+      {/* Способы добавления */}
       <div className="quick-actions">
-        <button
-          type="button"
-          className={`quick-btn ${mode === 'search' ? 'active' : ''}`}
-          onClick={() => {
-            setMode(mode === 'search' ? null : 'search');
-            setSelectedProduct(null);
-            setError('');
-          }}
-        >
-          <Search size={18} />
-          <span>Поиск / Ввод</span>
+        <button type="button" className="quick-btn" onClick={openSearch}>
+          <span className="quick-btn-icon">
+            <Search size={19} />
+          </span>
+          <span>Поиск</span>
         </button>
         <button
           type="button"
-          className={`quick-btn ${mode === 'barcode' ? 'active' : ''}`}
+          className="quick-btn"
           onClick={() => {
-            setMode(mode === 'barcode' ? null : 'barcode');
-            setError('');
+            haptic.tap();
+            setMode('barcode');
           }}
         >
-          <ScanBarcode size={18} />
+          <span className="quick-btn-icon">
+            <ScanBarcode size={19} />
+          </span>
           <span>Штрихкод</span>
         </button>
         <button
           type="button"
-          className={`quick-btn ${photoLoading ? 'active' : ''}`}
+          className="quick-btn"
           disabled={photoLoading}
           onClick={() => {
-            setError('');
+            haptic.tap();
             photoInputRef.current?.click();
           }}
         >
-          <Camera size={18} />
-          <span>{photoLoading ? 'Анализ...' : 'Фото'}</span>
+          <span className="quick-btn-icon">{photoLoading ? <Spinner /> : <Camera size={19} />}</span>
+          <span>{photoLoading ? 'Анализ…' : 'Фото'}</span>
         </button>
         <button
           type="button"
-          className={`quick-btn ${recording || voiceLoading ? 'active' : ''}`}
-          style={recording ? { borderColor: '#dc2626', color: '#dc2626' } : undefined}
+          className={`quick-btn ${recording ? 'is-recording' : ''}`}
           disabled={voiceLoading}
           onClick={handleDirectVoiceToggle}
         >
-          {recording ? <MicOff size={18} /> : <Mic size={18} />}
-          <span>{recording ? 'Стоп' : voiceLoading ? 'Анализ...' : 'Голос'}</span>
+          <span className="quick-btn-icon">
+            {voiceLoading ? <Spinner /> : recording ? <Square size={16} fill="currentColor" /> : <Mic size={19} />}
+          </span>
+          <span>{recording ? 'Стоп' : voiceLoading ? 'Анализ…' : 'Голос'}</span>
         </button>
       </div>
 
-      {error && (
-        <div className="card" style={{ borderColor: '#dc2626', color: '#dc2626' }}>
-          {error}
-        </div>
-      )}
-
-      {/* Barcode scanner */}
+      {/* Сканер штрихкода */}
       {mode === 'barcode' && (
         <BarcodeModal
           onClose={() => setMode(null)}
           onSelectProduct={(p) => {
             setMode(null);
-            setGrams(100);
+            setGrams('100');
             setBarcodeConfirm(p);
           }}
         />
       )}
 
-      {/* Confirmation card after Barcode scan */}
+      {/* Подтверждение штрихкода */}
       {barcodeConfirm && (
-        <div className="card">
-          <div className="row" style={{ marginBottom: 8 }}>
-            <strong>Подтвердите продукт</strong>
+        <Sheet
+          title="Продукт найден"
+          onClose={() => setBarcodeConfirm(null)}
+          footer={
             <button
               type="button"
-              className="icon-btn"
-              onClick={() => setBarcodeConfirm(null)}
-              aria-label="Отмена"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div style={{ fontWeight: 600 }}>{barcodeConfirm.name}</div>
-          <div className="muted" style={{ marginBottom: 10 }}>
-            На 100г: {barcodeConfirm.per100g.calories} ккал · Б {barcodeConfirm.per100g.protein} · Ж{' '}
-            {barcodeConfirm.per100g.fat} · У {barcodeConfirm.per100g.carbs}
-          </div>
-          <div className="row">
-            <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              min="1"
-              value={grams}
-              onChange={(e) => setGrams(e.target.value)}
-              style={{ maxWidth: 110 }}
-            />
-            <span className="muted">грамм</span>
-            <button
-              type="button"
-              className="btn"
+              className="btn btn-block"
               disabled={adding}
               onClick={() => addNormalizedProduct(barcodeConfirm, grams)}
             >
-              <Check size={16} /> {adding ? '...' : 'Добавить'}
+              {adding ? <Spinner /> : <Check size={18} />} Добавить в «{mealLabel(mealType)}»
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Confirmation card after Photo / Voice */}
-      {aiConfirm && (
-        <div className="card">
-          <div className="row" style={{ marginBottom: 8 }}>
-            <strong>Подтвердите распознанное</strong>
-            <div className="row" style={{ gap: 6 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={handleConfirmAiItems}
-              >
-                <Check size={15} /> Добавить всё
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setAiConfirm(null)}
-                aria-label="Отмена"
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-          {aiConfirm.note && <p className="muted">{aiConfirm.note}</p>}
-          {aiConfirm.items.map((it, i) => (
-            <div key={i} className="list-item">
-              <div>
-                <div style={{ fontWeight: 500 }}>
-                  {it.name} ({it.grams}г)
-                </div>
-                <div className="muted">
-                  {Math.round(it.calories)} ккал · Б {it.protein} · Ж {it.fat} · У {it.carbs}
-                </div>
+          }
+        >
+          <div className="stack">
+            <div>
+              <div className="strong" style={{ fontSize: 17 }}>
+                {barcodeConfirm.name}
+              </div>
+              <div className="muted">
+                {barcodeConfirm.brand ? `${barcodeConfirm.brand} · ` : ''}
+                {barcodeConfirm.per100g.calories} ккал на 100 г
               </div>
             </div>
-          ))}
-        </div>
+            <GramsControl value={grams} onChange={setGrams} />
+            <MacroSummary per100g={barcodeConfirm.per100g} grams={grams} />
+          </div>
+        </Sheet>
       )}
 
-      {/* Search OpenFoodFacts + Instant Autocomplete + Manual */}
-      {mode === 'search' && (
-        <div className="card">
-          <form onSubmit={handleSearchSubmit} className="row" style={{ marginBottom: 8 }}>
-            <input
-              className="input"
-              placeholder="Начните вводить продукт (напр. твор, кур, греч)..."
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (selectedProduct) setSelectedProduct(null);
-              }}
-            />
-            <button className="btn" type="submit" disabled={searching}>
-              {searching ? '...' : 'Найти'}
+      {/* Подтверждение фото/голоса */}
+      {aiConfirm && (
+        <Sheet
+          title={aiConfirm.source === 'photo' ? 'Распознано на фото' : 'Распознано из речи'}
+          onClose={() => setAiConfirm(null)}
+          footer={
+            <button
+              type="button"
+              className="btn btn-block"
+              disabled={adding || aiConfirm.items.length === 0}
+              onClick={handleConfirmAiItems}
+            >
+              {adding ? <Spinner /> : <Check size={18} />} Добавить всё · {aiTotalKcal} ккал
             </button>
-          </form>
-
-          {searching && (
-            <div className="muted" style={{ marginBottom: 6 }}>
-              Ищем ещё варианты в Open Food Facts...
+          }
+        >
+          {aiConfirm.note && (
+            <div className="hint-box row-start" style={{ marginBottom: 8, alignItems: 'flex-start' }}>
+              <Sparkles size={15} className="text-accent" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{aiConfirm.note}</span>
             </div>
           )}
-
-          {selectedProduct ? (
-            <div style={{ padding: 10, background: 'var(--bg)', borderRadius: 10 }}>
-              <div style={{ fontWeight: 600 }}>{selectedProduct.name}</div>
-              <div className="muted" style={{ marginBottom: 8 }}>
-                На 100г: {selectedProduct.per100g.calories} ккал · Б {selectedProduct.per100g.protein} · Ж{' '}
-                {selectedProduct.per100g.fat} · У {selectedProduct.per100g.carbs}
-              </div>
-              <div className="row">
-                <input
-                  className="input"
-                  type="number"
-                  inputMode="decimal"
-                  min="1"
-                  value={grams}
-                  onChange={(e) => setGrams(e.target.value)}
-                  style={{ maxWidth: 110 }}
-                />
-                <span className="muted">грамм</span>
+          {aiConfirm.items.length === 0 ? (
+            <EmptyState icon={Utensils} title="Список пуст" />
+          ) : (
+            aiConfirm.items.map((it, i) => (
+              <div key={i} className="list-item">
+                <div className="grow">
+                  <div className="item-title">
+                    {it.name} <span className="muted">· {it.grams} г</span>
+                  </div>
+                  <div className="muted num">
+                    {Math.round(it.calories)} ккал · Б {it.protein} · Ж {it.fat} · У {it.carbs}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  className="btn"
-                  disabled={adding}
-                  onClick={() => addNormalizedProduct(selectedProduct, grams)}
+                  className="icon-btn icon-btn-sm is-plain"
+                  aria-label="Убрать"
+                  onClick={() => {
+                    haptic.tap();
+                    setAiConfirm({ ...aiConfirm, items: aiConfirm.items.filter((_, j) => j !== i) });
+                  }}
                 >
-                  <Plus size={16} /> {adding ? '...' : 'Добавить'}
+                  <X size={16} />
                 </button>
               </div>
+            ))
+          )}
+        </Sheet>
+      )}
+
+      {/* Поиск продукта */}
+      {mode === 'search' && (
+        <Sheet
+          title={selectedProduct ? 'Сколько грамм?' : 'Добавить продукт'}
+          tall
+          onClose={closeSearch}
+          footer={
+            selectedProduct ? (
+              <button
+                type="button"
+                className="btn btn-block"
+                disabled={adding}
+                onClick={() => addNormalizedProduct(selectedProduct, grams)}
+              >
+                {adding ? <Spinner /> : <Plus size={18} />} Добавить в «{mealLabel(mealType)}»
+              </button>
+            ) : null
+          }
+        >
+          {selectedProduct ? (
+            <div className="stack">
+              <button type="button" className="link-btn row-start" onClick={() => setSelectedProduct(null)}>
+                <ChevronLeft size={16} /> К результатам
+              </button>
+              <div>
+                <div className="strong" style={{ fontSize: 17 }}>
+                  {selectedProduct.name}
+                </div>
+                <div className="muted">
+                  {selectedProduct.brand ? `${selectedProduct.brand} · ` : ''}
+                  {selectedProduct.per100g.calories} ккал на 100 г
+                </div>
+              </div>
+              <GramsControl value={grams} onChange={setGrams} />
+              <MacroSummary per100g={selectedProduct.per100g} grams={grams} />
             </div>
           ) : (
-            combinedResults.length > 0 && (
-              <div style={{ maxHeight: 280, overflowY: 'auto' }}>
-                {combinedResults.map((p, idx) => (
-                  <div
-                    key={`${p.code || 'local'}-${idx}`}
-                    className="list-item"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      setSelectedProduct(p);
-                      setGrams(100);
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 500 }}>{p.name}</div>
-                      <div className="muted">
-                        {p.brand ? `${p.brand} · ` : ''}
-                        {p.per100g.calories} ккал / 100г (Б {p.per100g.protein} · Ж {p.per100g.fat} · У {p.per100g.carbs})
-                      </div>
-                    </div>
-                    <Plus size={16} />
-                  </div>
-                ))}
+            <div className="stack">
+              <div className="search-field">
+                <Search size={17} />
+                <input
+                  className="input"
+                  placeholder="Творог, курица, гречка…"
+                  value={query}
+                  autoFocus
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {searching && <Spinner />}
               </div>
-            )
-          )}
 
-          <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '12px 0' }} />
-          <div className="muted" style={{ marginBottom: 8 }}>
-            Или добавить вручную (сохранится в «Моё» для поиска, на 100г):
-          </div>
-          <form onSubmit={handleAddManual} style={{ display: 'grid', gap: 8 }}>
-            <input
-              className="input"
-              placeholder="Название продукта"
-              value={manual.name}
-              onChange={(e) => setManual({ ...manual, name: e.target.value })}
-            />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-              <input
-                className="input"
-                type="number"
-                inputMode="decimal"
-                placeholder="Ккал"
-                value={manual.calories}
-                onChange={(e) => setManual({ ...manual, calories: e.target.value })}
-              />
-              <input
-                className="input"
-                type="number"
-                inputMode="decimal"
-                placeholder="Б (г)"
-                value={manual.protein}
-                onChange={(e) => setManual({ ...manual, protein: e.target.value })}
-              />
-              <input
-                className="input"
-                type="number"
-                inputMode="decimal"
-                placeholder="Ж (г)"
-                value={manual.fat}
-                onChange={(e) => setManual({ ...manual, fat: e.target.value })}
-              />
-              <input
-                className="input"
-                type="number"
-                inputMode="decimal"
-                placeholder="У (г)"
-                value={manual.carbs}
-                onChange={(e) => setManual({ ...manual, carbs: e.target.value })}
-              />
+              {query.trim() === '' ? (
+                <EmptyState icon={Search} title="Начните вводить название">
+                  Сначала покажем «Моё» и частые продукты, затем — Open Food Facts
+                </EmptyState>
+              ) : combinedResults.length > 0 ? (
+                <div>
+                  {combinedResults.map((p, idx) => (
+                    <button
+                      key={`${p.code || 'local'}-${idx}`}
+                      type="button"
+                      className="list-btn"
+                      onClick={() => {
+                        haptic.select();
+                        setSelectedProduct(p);
+                        setGrams('100');
+                      }}
+                    >
+                      <div className="grow">
+                        <div className="item-title">{p.name}</div>
+                        <div className="muted">
+                          {p.brand ? `${p.brand} · ` : ''}
+                          <span className="num">
+                            {p.per100g.calories} ккал · Б {p.per100g.protein} · Ж {p.per100g.fat} · У{' '}
+                            {p.per100g.carbs}
+                          </span>
+                        </div>
+                      </div>
+                      <Plus size={18} className="plus" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                !searching && (
+                  <EmptyState icon={Search} title="Ничего не нашлось">
+                    Попробуйте другое название или добавьте продукт вручную
+                  </EmptyState>
+                )
+              )}
+
+              <hr className="divider" />
+
+              {!showManual ? (
+                <button type="button" className="btn btn-secondary btn-block" onClick={() => setShowManual(true)}>
+                  <Pencil size={16} /> Ввести КБЖУ вручную
+                </button>
+              ) : (
+                <form onSubmit={handleAddManual} className="stack-sm">
+                  <div className="section-label">Свой продукт · на 100 г</div>
+                  <input
+                    className="input"
+                    placeholder="Название продукта"
+                    value={manual.name}
+                    onChange={(e) => setManual({ ...manual, name: e.target.value })}
+                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                    {[
+                      ['calories', 'Ккал'],
+                      ['protein', 'Б, г'],
+                      ['fat', 'Ж, г'],
+                      ['carbs', 'У, г'],
+                    ].map(([key, ph]) => (
+                      <input
+                        key={key}
+                        className="input input-sm"
+                        type="number"
+                        inputMode="decimal"
+                        placeholder={ph}
+                        value={manual[key]}
+                        onChange={(e) => setManual({ ...manual, [key]: e.target.value })}
+                      />
+                    ))}
+                  </div>
+                  <div className="muted text-xs">Сохранится в «Моё» и будет находиться в поиске.</div>
+                  <button
+                    className="btn btn-block"
+                    type="submit"
+                    disabled={!manual.name.trim() || !manual.calories}
+                  >
+                    <Plus size={18} /> Добавить
+                  </button>
+                </form>
+              )}
             </div>
-            <button className="btn btn-ghost" type="submit">
-              Добавить вручную
-            </button>
-          </form>
-        </div>
+          )}
+        </Sheet>
       )}
 
-      {/* Today's Food Log with inline grams editing */}
+      {/* Дневник питания */}
       <div className="card">
-        <strong style={{ display: 'block', marginBottom: 8 }}>Дневник питания</strong>
-        {foods.length === 0 ? (
-          <div className="muted">Пока ничего не добавлено за сегодня.</div>
-        ) : (
-          foods.map((f) => (
-            <div key={f.id} className="list-item">
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 500 }}>
-                  {f.name}{' '}
-                  <span className="muted">({Math.round(f.grams)}г)</span>
-                </div>
-                <div className="muted">
-                  {MEALS.find((m) => m.id === f.mealType)?.label || f.mealType} ·{' '}
-                  {Math.round(f.calories)} ккал · Б {f.protein} · Ж {f.fat} · У {f.carbs}
-                </div>
+        <div className="card-title">
+          <span>Дневник питания</span>
+          {foods.length > 0 && <span className="badge">{foods.length}</span>}
+        </div>
 
-                {editingId === f.id && (
-                  <div className="row" style={{ marginTop: 6, justifyContent: 'flex-start' }}>
-                    <input
-                      className="input"
-                      type="number"
-                      inputMode="decimal"
-                      min="1"
-                      value={editGrams}
-                      onChange={(e) => setEditGrams(e.target.value)}
-                      style={{ maxWidth: 90, padding: '6px 8px', fontSize: 13 }}
-                    />
-                    <span className="muted">г</span>
+        {foods.length === 0 ? (
+          <EmptyState icon={Utensils} title="Пока пусто">
+            Добавьте первый продукт — поиском, штрихкодом, фото или голосом
+          </EmptyState>
+        ) : (
+          foodsByMeal.map((group) => (
+            <div key={group.id} className="meal-group">
+              <div className="meal-group-head">
+                <span className="section-label" style={{ margin: 0 }}>
+                  {group.label}
+                </span>
+                <span className="muted num text-xs">{Math.round(group.kcal)} ккал</span>
+              </div>
+
+              {group.items.map((f) => (
+                <div key={f.id} className="list-item" style={{ alignItems: 'flex-start' }}>
+                  <div className="grow">
+                    <div className="item-title">
+                      {f.name} <span className="muted">· {Math.round(f.grams)} г</span>
+                    </div>
+                    <div className="muted num">
+                      {Math.round(f.calories)} ккал · Б {f.protein} · Ж {f.fat} · У {f.carbs}
+                    </div>
+
+                    {editingId === f.id && (
+                      <div className="row-start" style={{ marginTop: 8 }}>
+                        <input
+                          className="input input-sm num"
+                          type="number"
+                          inputMode="decimal"
+                          min="1"
+                          autoFocus
+                          value={editGrams}
+                          onChange={(e) => setEditGrams(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveGramsEdit(f);
+                          }}
+                          style={{ maxWidth: 96 }}
+                        />
+                        <span className="muted">г</span>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-sm is-accent"
+                          onClick={() => handleSaveGramsEdit(f)}
+                          aria-label="Сохранить"
+                        >
+                          <Check size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-sm"
+                          onClick={() => setEditingId(null)}
+                          aria-label="Отмена"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="row-start" style={{ gap: 4 }}>
                     <button
                       type="button"
-                      className="btn btn-sm"
-                      onClick={() => handleSaveGramsEdit(f)}
+                      className="icon-btn icon-btn-sm is-plain"
+                      onClick={() => {
+                        haptic.tap();
+                        setEditingId(editingId === f.id ? null : f.id);
+                        setEditGrams(String(Math.round(f.grams)));
+                      }}
+                      aria-label="Изменить граммовку"
                     >
-                      <Check size={14} />
+                      <Pencil size={15} />
                     </button>
                     <button
                       type="button"
-                      className="icon-btn"
-                      onClick={() => setEditingId(null)}
-                      aria-label="Отмена"
+                      className="icon-btn icon-btn-sm is-plain"
+                      onClick={() => handleDelete(f)}
+                      aria-label="Удалить"
                     >
-                      <X size={14} />
+                      <Trash2 size={15} />
                     </button>
                   </div>
-                )}
-              </div>
-
-              <div className="row" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => {
-                    setEditingId(editingId === f.id ? null : f.id);
-                    setEditGrams(String(Math.round(f.grams)));
-                  }}
-                  aria-label="Изменить граммовку"
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => handleDelete(f.id)}
-                  aria-label="Удалить"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
+                </div>
+              ))}
             </div>
           ))
         )}

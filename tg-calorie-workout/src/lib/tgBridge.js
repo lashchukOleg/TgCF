@@ -1,3 +1,5 @@
+import { localDateStr } from './date';
+
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
 const LOCAL_GEMINI_MODEL_KEY = 'fitmini_gemini_model';
@@ -23,6 +25,15 @@ export function initTelegramUi() {
   if (!tg) return;
   tg.ready();
   tg.expand?.();
+  // Шапка и фон Telegram в цвет страницы приложения — без «шва» сверху.
+  if (tg.isVersionAtLeast?.('6.1')) {
+    try {
+      tg.setHeaderColor?.('secondary_bg_color');
+      tg.setBackgroundColor?.('secondary_bg_color');
+    } catch {
+      // старые клиенты могут не поддерживать — не критично
+    }
+  }
 }
 
 export function getLocalGeminiKey() {
@@ -263,7 +274,14 @@ async function callDirectGemini(parts, systemInstruction) {
   return JSON.parse(text);
 }
 
-export function callServerless(endpoint, payload = {}) {
+// Эндпоинты, которым важен «сегодняшний» день: передаём локальную дату клиента,
+// иначе сервер/фолбэк берут UTC и после полуночи по Москве показывают вчерашний дневник.
+const DATE_AWARE_ENDPOINTS = new Set(['getState', 'addFoodLogs', 'updateFoodLog', 'deleteFoodLog']);
+
+export function callServerless(endpoint, rawPayload = {}) {
+  const payload = DATE_AWARE_ENDPOINTS.has(endpoint)
+    ? { date: localDateStr(), ...rawPayload }
+    : rawPayload;
   const tg = getTgWebApp();
   if (isTelegramServerless() && tg?.Serverless?.call) {
     return new Promise((resolve, reject) => {
@@ -279,7 +297,7 @@ export function callServerless(endpoint, payload = {}) {
 
 async function handleClientFallback(endpoint, payload) {
   const state = loadLocalState();
-  const today = payload?.date || new Date().toISOString().slice(0, 10);
+  const today = payload?.date || localDateStr();
 
   switch (endpoint) {
     case 'getState': {

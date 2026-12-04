@@ -1,3 +1,5 @@
+import { localDateStr } from '../lib/date';
+
 export const SCIENTIFIC_SOURCES = [
   {
     title: 'ACSM (2009) — Прогрессия нагрузки 2–10%',
@@ -270,7 +272,7 @@ export function getMondayStr(dateInput = new Date()) {
   const day = d.getDay(); // 0=Sun..6=Sat
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
+  return localDateStr(d);
 }
 
 export function getWeekDays(weekOffset = 0) {
@@ -285,7 +287,7 @@ export function getWeekDays(weekOffset = 0) {
       weekday: idx,
       label,
       dayNum: cur.getDate(),
-      dateStr: cur.toISOString().slice(0, 10),
+      dateStr: localDateStr(cur),
     };
   });
 }

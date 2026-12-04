@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarCheck,
   ChevronLeft,
   ChevronRight,
   Dumbbell,
   Ghost,
   Keyboard,
   Mic,
-  MicOff,
+  Pencil,
   Plus,
   Save,
+  Sparkles,
+  Square,
   Trash2,
+  TrendingUp,
   Trophy,
+  Weight,
   X,
 } from 'lucide-react';
 import {
@@ -32,7 +37,11 @@ import {
   getCalendarWorkouts,
   getCustomPrograms,
 } from '../lib/tgBridge';
+import { localDateStr } from '../lib/date';
+import { confirmAction, haptic } from '../lib/tgUi';
+import { toast } from '../lib/toast';
 import ExercisePickerModal from './ExercisePickerModal';
+import { EmptyState, Spinner } from './ui';
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -57,26 +66,32 @@ function calcWorkoutVolume(exercises) {
   return Math.round(total);
 }
 
+function formatVolume(kg) {
+  return kg >= 10000 ? `${(kg / 1000).toFixed(1)} т` : `${kg.toLocaleString('ru-RU')} кг`;
+}
+
+const WEEK_BADGE_CLASS = {
+  deload: 'badge-success',
+  heavy: 'badge-danger',
+};
+
 export default function WorkoutTab({ profile, onProfileUpdate }) {
   const [weekOffset, setWeekOffset] = useState(0);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateStr();
   const [selectedDate, setSelectedDate] = useState(todayStr);
 
-  // Stored day-level workouts: { id, date, exercises: [{ id, name, muscle, progressionType, sets: [{ weightKg, reps }] }], notes }
+  // { id, date, exercises: [{ id, name, muscle, progressionType, sets: [{ weightKg, reps }] }], notes }
   const [calendarWorkouts, setCalendarWorkouts] = useState(() => getCalendarWorkouts());
 
-  // Editor state for selectedDate
   const [isEditing, setIsEditing] = useState(false);
   const [draftExercises, setDraftExercises] = useState([]);
   const [draftNotes, setDraftNotes] = useState('');
   const [showPicker, setShowPicker] = useState(false);
 
-  // Voice & Text AI entry
   const [recording, setRecording] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [showTextBox, setShowTextBox] = useState(false);
   const [quickText, setQuickText] = useState('');
-  const [error, setError] = useState('');
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
@@ -112,12 +127,11 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
   const weekMeta = MESOCYCLE_WEEKS.find((w) => w.week === currentWeek) || MESOCYCLE_WEEKS[0];
 
-  // Find saved workout for a specific date (matching structured day workouts)
   function getSavedForDate(dateStr) {
     return calendarWorkouts.find((w) => w.date === dateStr && Array.isArray(w.exercises)) || null;
   }
 
-  // Find most recent previous session for an exercise BEFORE `beforeDate`
+  // Последняя сессия упражнения ДО beforeDate
   function getLastExerciseHistory(exerciseName, beforeDate) {
     const target = String(exerciseName || '').trim().toLowerCase();
     const earlier = calendarWorkouts
@@ -144,7 +158,6 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     return null;
   }
 
-  // Check if a weight is a new PR compared to all earlier dates
   function getPreviousMaxWeight(exerciseName, beforeDate) {
     const target = String(exerciseName || '').trim().toLowerCase();
     let maxW = 0;
@@ -162,7 +175,6 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
   const savedWorkout = getSavedForDate(selectedDate);
 
-  // Sync editor when switching date
   useEffect(() => {
     const existing = getSavedForDate(selectedDate);
     if (existing) {
@@ -185,12 +197,24 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     return { count: weekWorkouts.length, volume };
   }, [weekDays, calendarWorkouts]);
 
+  const plannedThisWeek = useMemo(
+    () => weekDays.filter((wd) => programDays.some((d) => d.weekday === wd.weekday)).length,
+    [weekDays, programDays]
+  );
+
   const selectedDayInfo =
     weekDays.find((d) => d.dateStr === selectedDate) ||
     weekDays.find((d) => d.dateStr === todayStr) ||
     weekDays[0];
 
   const ghostDay = programDays.find((d) => d.weekday === selectedDayInfo.weekday) || null;
+
+  function goToWeek(next) {
+    haptic.select();
+    setWeekOffset(next);
+    const days = getWeekDays(next);
+    setSelectedDate(next === 0 ? todayStr : days[0].dateStr);
+  }
 
   function addExerciseToDraft(exCatalog) {
     const hist = getLastExerciseHistory(exCatalog.name, selectedDate);
@@ -221,6 +245,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
   function handleLoadGhostPlan() {
     if (!ghostDay) return;
+    haptic.tap();
     const loaded = ghostDay.exercises.map((ex) => {
       const hist = getLastExerciseHistory(ex.name, selectedDate);
       const prog = getRecommendedProgression(hist?.weightKg, ex, currentWeek);
@@ -254,6 +279,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }
 
   function addSet(exIdx) {
+    haptic.tap();
     setDraftExercises((prev) =>
       prev.map((ex, i) => {
         if (i !== exIdx) return ex;
@@ -264,6 +290,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }
 
   function removeSet(exIdx, setIdx) {
+    haptic.tap();
     setDraftExercises((prev) =>
       prev.map((ex, i) =>
         i !== exIdx ? ex : { ...ex, sets: ex.sets.filter((_, j) => j !== setIdx) }
@@ -272,7 +299,30 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }
 
   function removeExercise(exIdx) {
+    haptic.tap();
     setDraftExercises((prev) => prev.filter((_, i) => i !== exIdx));
+  }
+
+  function startEditingSaved() {
+    haptic.tap();
+    setDraftExercises(
+      savedWorkout.exercises.map((ex) => ({
+        ...ex,
+        sets: (ex.sets || []).map((s) => ({
+          weightKg: String(s.weightKg || ''),
+          reps: String(s.reps || ''),
+        })),
+      }))
+    );
+    setDraftNotes(savedWorkout.notes || '');
+    setIsEditing(true);
+  }
+
+  function cancelEditing() {
+    haptic.tap();
+    setDraftExercises(savedWorkout?.exercises || []);
+    setDraftNotes(savedWorkout?.notes || '');
+    setIsEditing(false);
   }
 
   async function handleSaveDayWorkout() {
@@ -286,30 +336,38 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         })),
       }));
 
-    // Replace any existing workout on selectedDate
-    const existing = getSavedForDate(selectedDate);
-    if (existing) {
-      await deleteCalendarWorkout(existing.id);
+    try {
+      const existing = getSavedForDate(selectedDate);
+      if (existing) {
+        await deleteCalendarWorkout(existing.id);
+      }
+      if (cleaned.length > 0 || draftNotes.trim()) {
+        await addCalendarWorkout({
+          date: selectedDate,
+          exercises: cleaned,
+          notes: draftNotes.trim(),
+        });
+      }
+      setCalendarWorkouts(getCalendarWorkouts());
+      setIsEditing(false);
+      toast.success(`Тренировка сохранена · ${formatVolume(calcWorkoutVolume(cleaned))}`);
+    } catch (err) {
+      toast.error(err.message || 'Не удалось сохранить тренировку');
     }
-    if (cleaned.length > 0 || draftNotes.trim()) {
-      await addCalendarWorkout({
-        date: selectedDate,
-        exercises: cleaned,
-        notes: draftNotes.trim(),
-      });
-    }
-    setCalendarWorkouts(getCalendarWorkouts());
-    setIsEditing(false);
   }
 
   async function handleDeleteSavedWorkout() {
     const existing = getSavedForDate(selectedDate);
     if (!existing) return;
+    haptic.warning();
+    const ok = await confirmAction('Удалить тренировку за этот день?');
+    if (!ok) return;
     await deleteCalendarWorkout(existing.id);
     setCalendarWorkouts(getCalendarWorkouts());
     setDraftExercises([]);
     setDraftNotes('');
     setIsEditing(true);
+    toast.info('Тренировка удалена');
   }
 
   function applyAiParsedExercises(res) {
@@ -332,16 +390,19 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       setDraftExercises((prev) => [...prev, ...parsed]);
       if (res.notes) setDraftNotes((prev) => (prev ? `${prev}\n${res.notes}` : res.notes));
       setIsEditing(true);
+      toast.success(`Распознано упражнений: ${parsed.length}. Проверьте и сохраните`);
+    } else {
+      toast.error('Не удалось распознать упражнения');
     }
   }
 
   async function handleVoiceToggle() {
     if (recording) {
+      haptic.tap();
       mediaRecorderRef.current?.stop();
       setRecording(false);
       return;
     }
-    setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -361,23 +422,23 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           });
           applyAiParsedExercises(res);
         } catch (err) {
-          setError(err.message);
+          toast.error(err.message);
         } finally {
           setAiLoading(false);
         }
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
+      haptic.tap();
       setRecording(true);
     } catch {
-      setError('Доступ к микрофону запрещён или недоступен.');
+      toast.error('Доступ к микрофону запрещён или недоступен');
     }
   }
 
   async function handleQuickTextParse(e) {
     e.preventDefault();
     if (!quickText.trim()) return;
-    setError('');
     setAiLoading(true);
     try {
       const res = await callServerless('parseVoiceWorkout', { transcript: quickText.trim() });
@@ -385,11 +446,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       setQuickText('');
       setShowTextBox(false);
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setAiLoading(false);
     }
   }
+
+  const draftVolume = calcWorkoutVolume(draftExercises);
 
   return (
     <div>
@@ -401,38 +464,24 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         />
       )}
 
-      {/* Top Date Range + Navigation (matching Screenshot 1/2) */}
-      <div className="row" style={{ marginBottom: 10 }}>
+      {/* Неделя + мезоцикл */}
+      <div className="week-nav">
         <button
           type="button"
           className="icon-btn"
-          onClick={() => {
-            const next = weekOffset - 1;
-            setWeekOffset(next);
-            setSelectedDate(getWeekDays(next)[0].dateStr);
-          }}
+          onClick={() => goToWeek(weekOffset - 1)}
           aria-label="Предыдущая неделя"
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={18} />
         </button>
 
-        <div style={{ textAlign: 'center' }}>
-          <div className="muted" style={{ fontSize: 11, letterSpacing: '0.04em' }}>
-            {formatWeekRange(weekDays)}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <strong style={{ fontSize: 16 }}>
+        <div className="week-nav-center">
+          <div className="muted text-xs">{formatWeekRange(weekDays)}</div>
+          <div className="week-nav-title">
+            <span>
               Цикл {cycleNumber} · Нед. {currentWeek}
-            </strong>
-            <span
-              className={`badge ${
-                weekMeta.kind === 'deload'
-                  ? 'badge-deload'
-                  : weekMeta.kind === 'heavy'
-                  ? 'badge-heavy'
-                  : ''
-              }`}
-            >
+            </span>
+            <span className={`badge ${WEEK_BADGE_CLASS[weekMeta.kind] || 'badge-accent'}`}>
               {weekMeta.badge}
             </span>
           </div>
@@ -441,148 +490,140 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         <button
           type="button"
           className="icon-btn"
-          onClick={() => {
-            const next = weekOffset + 1;
-            setWeekOffset(next);
-            setSelectedDate(getWeekDays(next)[0].dateStr);
-          }}
+          onClick={() => goToWeek(weekOffset + 1)}
           aria-label="Следующая неделя"
         >
-          <ChevronRight size={16} />
+          <ChevronRight size={18} />
         </button>
       </div>
 
-      {/* 7-day Calendar Strip */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(7, 1fr)',
-          gap: 5,
-          marginBottom: 10,
-        }}
-      >
+      {/* Календарь недели */}
+      <div className="day-strip">
         {weekDays.map((wd) => {
           const programDay = programDays.find((d) => d.weekday === wd.weekday);
           const daySaved = getSavedForDate(wd.dateStr);
           const isCompleted = Boolean(daySaved && daySaved.exercises?.length > 0);
-          const isGhostOnly = Boolean(programDay) && !isCompleted;
-          const isSelected = selectedDate === wd.dateStr;
+          const isPlanned = Boolean(programDay) && !isCompleted;
+          const cls = [
+            'day-cell',
+            selectedDate === wd.dateStr && 'is-selected',
+            isCompleted && 'is-done',
+            isPlanned && 'is-planned',
+            wd.dateStr === todayStr && 'is-today',
+          ]
+            .filter(Boolean)
+            .join(' ');
 
           return (
             <button
               key={wd.dateStr}
               type="button"
-              onClick={() => setSelectedDate(wd.dateStr)}
-              style={{
-                padding: '8px 2px',
-                borderRadius: 12,
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 2,
-                background: isSelected ? '#f59e0b' : 'var(--bg-sec)',
-                color: isSelected ? '#111827' : 'var(--text)',
-                border: isSelected
-                  ? '1.5px solid #f59e0b'
-                  : isGhostOnly
-                  ? '1.5px dashed var(--hint)'
-                  : '1px solid var(--border)',
+              className={cls}
+              onClick={() => {
+                if (selectedDate !== wd.dateStr) haptic.select();
+                setSelectedDate(wd.dateStr);
               }}
+              aria-label={`${wd.label} ${wd.dayNum}${isCompleted ? ', выполнено' : isPlanned ? ', по плану' : ''}`}
             >
-              <span style={{ fontSize: 10, fontWeight: 600, opacity: isSelected ? 0.85 : 0.65 }}>
-                {wd.label.toUpperCase()}
-              </span>
-              <strong style={{ fontSize: 15 }}>{wd.dayNum}</strong>
-              <span style={{ fontSize: 10, lineHeight: '10px', minHeight: 10 }}>
-                {isCompleted ? '•' : isGhostOnly ? '◌' : ''}
-              </span>
+              <span className="dow">{wd.label}</span>
+              <span className="dnum">{wd.dayNum}</span>
+              <span className="dot" />
             </button>
           );
         })}
       </div>
 
-      {/* Weekly Stats Pills (matching Screenshot 2) */}
-      <div className="row" style={{ justifyContent: 'flex-start', marginBottom: 12 }}>
-        <span className="badge" style={{ padding: '5px 10px', fontSize: 12 }}>
-          <strong>{weekStats.count}</strong> тренировок
-        </span>
-        <span className="badge" style={{ padding: '5px 10px', fontSize: 12 }}>
-          <strong>{weekStats.volume}</strong> кг (объём)
-        </span>
+      {/* Статистика недели */}
+      <div className="stat-row">
+        <div className="stat">
+          <span className="stat-icon">
+            <CalendarCheck size={17} />
+          </span>
+          <div>
+            <div className="stat-value num">
+              {weekStats.count}
+              {plannedThisWeek > 0 && <span className="muted"> / {plannedThisWeek}</span>}
+            </div>
+            <div className="muted text-xs">тренировок</div>
+          </div>
+        </div>
+        <div className="stat">
+          <span className="stat-icon">
+            <Weight size={17} />
+          </span>
+          <div>
+            <div className="stat-value num">{formatVolume(weekStats.volume)}</div>
+            <div className="muted text-xs">объём за неделю</div>
+          </div>
+        </div>
       </div>
 
-      {/* Voice AI + Text Bar (matching Screenshot 1/2/3) */}
-      <div className="row" style={{ marginBottom: 12 }}>
+      {/* Голос / текст */}
+      <div className="action-row">
         <button
           type="button"
-          className="btn"
-          style={{
-            flex: 1,
-            background: recording ? '#dc2626' : '#f59e0b',
-            color: recording ? '#ffffff' : '#111827',
-          }}
+          className={`btn grow ${recording ? 'is-recording' : ''}`}
           disabled={aiLoading}
           onClick={handleVoiceToggle}
         >
-          {recording ? <MicOff size={16} /> : <Mic size={16} />}
-          <span>
-            {recording ? 'Стоп...' : aiLoading ? 'Разбираем...' : 'Записать голосом'}
-          </span>
+          {aiLoading ? <Spinner /> : recording ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
+          <span>{recording ? 'Остановить запись' : aiLoading ? 'Разбираем…' : 'Записать голосом'}</span>
         </button>
         <button
           type="button"
-          className="btn btn-ghost"
-          onClick={() => setShowTextBox(!showTextBox)}
+          className={`btn ${showTextBox ? '' : 'btn-secondary'}`}
+          onClick={() => {
+            haptic.tap();
+            setShowTextBox(!showTextBox);
+          }}
+          aria-label="Ввести текстом"
         >
-          <Keyboard size={16} /> Текстом
+          <Keyboard size={17} /> Текстом
         </button>
       </div>
 
       {showTextBox && (
-        <form onSubmit={handleQuickTextParse} className="card" style={{ display: 'grid', gap: 8 }}>
+        <form onSubmit={handleQuickTextParse} className="card stack-sm">
           <textarea
             className="textarea"
             rows={2}
+            autoFocus
             placeholder="Например: жим гантелей 24 кг 3 по 10, махи 10 кг 3 по 12"
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
           />
           <button type="submit" className="btn btn-sm" disabled={aiLoading || !quickText.trim()}>
-            {aiLoading ? 'Разбираем...' : 'Распознать в подходы'}
+            {aiLoading ? <Spinner /> : <Sparkles size={15} />} Распознать в подходы
           </button>
         </form>
       )}
 
-      {error && (
-        <div className="card" style={{ borderColor: '#dc2626', color: '#dc2626' }}>
-          {error}
-        </div>
-      )}
-
-      {/* Selected Day Card */}
+      {/* Карточка выбранного дня */}
       <div className="card">
-        <div className="row" style={{ marginBottom: 12 }}>
+        <div className="card-title" style={{ alignItems: 'flex-start' }}>
           <div>
-            <strong style={{ fontSize: 16 }}>{formatFullDateRu(selectedDate)}</strong>
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div>{formatFullDateRu(selectedDate)}</div>
+            <div className="muted text-xs" style={{ fontWeight: 400 }}>
               {weekMeta.description}
             </div>
           </div>
-          {savedWorkout && !isEditing && (
+          {selectedDate !== todayStr && (
             <button
               type="button"
-              className="icon-btn"
-              onClick={() => setSelectedDate(todayStr)}
-              aria-label="Сбросить"
+              className="link-btn"
+              onClick={() => {
+                haptic.select();
+                setWeekOffset(0);
+                setSelectedDate(todayStr);
+              }}
             >
-              <X size={16} />
+              Сегодня
             </button>
           )}
         </div>
 
-        {/* SAVED VIEW (matching Screenshot 2) */}
         {savedWorkout && !isEditing ? (
+          /* --- Просмотр сохранённой тренировки --- */
           <div>
             {savedWorkout.exercises.map((ex, idx) => {
               const prevMax = getPreviousMaxWeight(ex.name, selectedDate);
@@ -590,43 +631,19 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               const isPR = curMax > 0 && prevMax > 0 && curMax > prevMax;
 
               return (
-                <div
-                  key={`${ex.id}-${idx}`}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 12,
-                    padding: 12,
-                    marginBottom: 10,
-                  }}
-                >
-                  <div className="row" style={{ marginBottom: 8 }}>
-                    <strong>{ex.name}</strong>
+                <div key={`${ex.id}-${idx}`} className="tile">
+                  <div className="tile-head">
+                    <span>{ex.name}</span>
                     {isPR && (
-                      <span
-                        className="badge"
-                        style={{
-                          color: '#f59e0b',
-                          borderColor: 'rgba(245, 158, 11, 0.45)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        <Trophy size={12} /> PR
+                      <span className="badge badge-warning">
+                        <Trophy size={12} /> Рекорд
                       </span>
                     )}
                   </div>
 
                   {(ex.sets || []).map((s, sIdx) => (
-                    <div
-                      key={sIdx}
-                      className="row"
-                      style={{ justifyContent: 'flex-start', marginBottom: 4, fontSize: 14 }}
-                    >
-                      <span className="badge" style={{ minWidth: 24, textAlign: 'center' }}>
-                        {sIdx + 1}
-                      </span>
+                    <div key={sIdx} className="set-view num">
+                      <span className="set-num">{sIdx + 1}</span>
                       <strong>{s.weightKg} кг</strong>
                       <span className="muted">×</span>
                       <strong>{s.reps}</strong>
@@ -637,161 +654,117 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             })}
 
             {savedWorkout.notes && (
-              <div className="muted" style={{ marginBottom: 10 }}>
-                Заметка: {savedWorkout.notes}
+              <div className="hint-box" style={{ marginTop: 10 }}>
+                {savedWorkout.notes}
               </div>
             )}
 
-            <div className="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
-              Общий объём: <strong>{calcWorkoutVolume(savedWorkout.exercises)} кг</strong>
+            <div className="volume-total muted">
+              Общий объём: <strong className="num" style={{ color: 'var(--text)' }}>
+                {formatVolume(calcWorkoutVolume(savedWorkout.exercises))}
+              </strong>
             </div>
 
             <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ flex: 1 }}
-                onClick={() => {
-                  setDraftExercises(
-                    savedWorkout.exercises.map((ex) => ({
-                      ...ex,
-                      sets: (ex.sets || []).map((s) => ({
-                        weightKg: String(s.weightKg || ''),
-                        reps: String(s.reps || ''),
-                      })),
-                    }))
-                  );
-                  setDraftNotes(savedWorkout.notes || '');
-                  setIsEditing(true);
-                }}
-              >
-                <Dumbbell size={16} /> Редактировать
+              <button type="button" className="btn btn-secondary grow" onClick={startEditingSaved}>
+                <Pencil size={16} /> Редактировать
               </button>
               <button
                 type="button"
-                className="btn"
-                style={{ background: '#dc2626', color: '#fff', padding: '10px 14px' }}
+                className="btn btn-danger-soft"
                 onClick={handleDeleteSavedWorkout}
                 aria-label="Удалить тренировку"
               >
-                <Trash2 size={16} />
+                <Trash2 size={17} />
               </button>
             </div>
           </div>
         ) : (
-          /* EDIT / NEW WORKOUT VIEW (matching Screenshot 1 & 3) */
-          <div style={{ display: 'grid', gap: 10 }}>
-            {/* Ghost Plan Loader if weekday has a program plan and draft is empty */}
+          /* --- Редактор / новая тренировка --- */
+          <div className="stack-sm">
             {ghostDay && draftExercises.length === 0 && (
-              <button
-                type="button"
-                onClick={handleLoadGhostPlan}
-                style={{
-                  border: '1.5px dashed #f59e0b',
-                  borderRadius: 12,
-                  padding: '12px',
-                  background: 'rgba(245, 158, 11, 0.06)',
-                  color: 'var(--text)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontWeight: 600,
-                    color: '#f59e0b',
-                  }}
-                >
+              <button type="button" className="dashed-action" onClick={handleLoadGhostPlan}>
+                <div className="dashed-action-title">
                   <Ghost size={16} /> План на этот день: {ghostDay.title}
                 </div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                <div className="muted text-xs" style={{ marginTop: 2 }}>
                   Нажмите, чтобы загрузить упражнения недели {currentWeek} ({weekMeta.badge})
                 </div>
               </button>
             )}
 
-            {/* Draft Exercises with Top Progression Hint */}
+            {!ghostDay && draftExercises.length === 0 && (
+              <EmptyState icon={Dumbbell} title="День отдыха по плану">
+                Можно всё равно записать тренировку — добавьте упражнение или надиктуйте её
+              </EmptyState>
+            )}
+
             {draftExercises.map((ex, exIdx) => {
               const prevHist = getLastExerciseHistory(ex.name, selectedDate);
               const prog = getRecommendedProgression(prevHist?.weightKg, ex, currentWeek);
               const recSets = getTargetSets(ex, currentWeek, prevHist?.setsCount);
 
               return (
-                <div
-                  key={`${ex.id}-${exIdx}`}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 12,
-                    padding: 12,
-                    display: 'grid',
-                    gap: 8,
-                  }}
-                >
+                <div key={`${ex.id}-${exIdx}`} className="tile stack-sm" style={{ marginTop: 0 }}>
                   <div className="row">
-                    <strong>{ex.name}</strong>
+                    <span className="strong">{ex.name}</span>
                     <button
                       type="button"
-                      className="icon-btn"
+                      className="icon-btn icon-btn-sm is-plain"
                       onClick={() => removeExercise(exIdx)}
                       aria-label="Убрать упражнение"
                     >
-                      <X size={14} />
+                      <X size={16} />
                     </button>
                   </div>
 
-                  {/* TOP PROGRESSION HINT from previous week */}
                   {prevHist && (
-                    <div
-                      style={{
-                        background: 'rgba(245, 158, 11, 0.12)',
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                        borderRadius: 8,
-                        padding: '6px 10px',
-                        fontSize: 12,
-                      }}
-                    >
-                      Прошлый раз: <strong>{prevHist.weightKg} кг × {prevHist.reps}</strong> ({prevHist.setsCount} подх.)
+                    <div className="hint-box">
+                      <span className="muted">Прошлый раз: </span>
+                      <strong className="num">
+                        {prevHist.weightKg} кг × {prevHist.reps}
+                      </strong>{' '}
+                      <span className="muted">({prevHist.setsCount} подх.)</span>
                       {prog.weightKg ? (
-                        <>
-                          {' '}→ Цель ({weekMeta.badge}): <strong>{prog.weightKg} кг · {recSets} подх.</strong> ({prog.hint})
-                        </>
+                        <div className="row-start" style={{ gap: 4, marginTop: 2 }}>
+                          <TrendingUp size={14} className="text-accent" />
+                          <span>
+                            Цель: <strong className="num">{prog.weightKg} кг · {recSets} подх.</strong>{' '}
+                            <span className="muted">{prog.hint}</span>
+                          </span>
+                        </div>
                       ) : null}
                     </div>
                   )}
 
-                  {/* Per-set rows */}
                   {ex.sets.map((s, sIdx) => (
-                    <div key={sIdx} className="row" style={{ gap: 6 }}>
-                      <span className="muted" style={{ minWidth: 18 }}>
-                        {sIdx + 1}.
-                      </span>
+                    <div key={sIdx} className="set-row">
+                      <span className="set-num">{sIdx + 1}</span>
                       <input
-                        className="input"
+                        className="input input-sm num"
                         type="number"
                         inputMode="decimal"
                         step="2.5"
                         placeholder="кг"
+                        aria-label={`Подход ${sIdx + 1}, вес`}
                         value={s.weightKg}
                         onChange={(e) => updateSet(exIdx, sIdx, 'weightKg', e.target.value)}
-                        style={{ padding: '7px 10px', textAlign: 'center' }}
                       />
-                      <span className="muted">×</span>
+                      <span className="muted" style={{ textAlign: 'center' }}>
+                        ×
+                      </span>
                       <input
-                        className="input"
+                        className="input input-sm num"
                         type="number"
                         inputMode="numeric"
                         placeholder="повт."
+                        aria-label={`Подход ${sIdx + 1}, повторения`}
                         value={s.reps}
                         onChange={(e) => updateSet(exIdx, sIdx, 'reps', e.target.value)}
-                        style={{ padding: '7px 10px', textAlign: 'center' }}
                       />
                       <button
                         type="button"
-                        className="icon-btn"
+                        className="icon-btn icon-btn-sm is-plain"
                         onClick={() => removeSet(exIdx, sIdx)}
                         aria-label="Удалить подход"
                       >
@@ -800,11 +773,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                     </div>
                   ))}
 
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => addSet(exIdx)}
-                  >
+                  <button type="button" className="link-btn row-start" style={{ gap: 4 }} onClick={() => addSet(exIdx)}>
                     <Plus size={14} /> Добавить подход
                   </button>
                 </div>
@@ -813,29 +782,44 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
             <button
               type="button"
-              className="btn btn-ghost"
-              style={{ width: '100%' }}
-              onClick={() => setShowPicker(true)}
+              className="btn btn-secondary btn-block"
+              onClick={() => {
+                haptic.tap();
+                setShowPicker(true);
+              }}
             >
-              <Plus size={16} /> Добавить упражнение
+              <Plus size={17} /> Добавить упражнение
             </button>
 
             <textarea
               className="textarea"
               rows={2}
-              placeholder="Дополнительные заметки..."
+              placeholder="Заметки: самочувствие, техника…"
               value={draftNotes}
               onChange={(e) => setDraftNotes(e.target.value)}
             />
 
-            <button
-              type="button"
-              className="btn"
-              style={{ width: '100%', background: '#f59e0b', color: '#111827' }}
-              onClick={handleSaveDayWorkout}
-            >
-              <Save size={16} /> Сохранить
-            </button>
+            {draftExercises.length > 0 && (
+              <div className="muted text-sm" style={{ textAlign: 'center' }}>
+                Объём: <strong className="num" style={{ color: 'var(--text)' }}>{formatVolume(draftVolume)}</strong>
+              </div>
+            )}
+
+            <div className="row" style={{ gap: 8 }}>
+              {savedWorkout && (
+                <button type="button" className="btn btn-ghost" onClick={cancelEditing}>
+                  Отмена
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn grow"
+                disabled={draftExercises.length === 0 && !draftNotes.trim() && !savedWorkout}
+                onClick={handleSaveDayWorkout}
+              >
+                <Save size={17} /> Сохранить тренировку
+              </button>
+            </div>
           </div>
         )}
       </div>

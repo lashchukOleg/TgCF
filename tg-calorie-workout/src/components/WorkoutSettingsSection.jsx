@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Dumbbell, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { confirmAction, haptic } from '../lib/tgUi';
+import { toast } from '../lib/toast';
+import { EmptyState, Field } from './ui';
 import { EXERCISE_CATALOG, WORKOUT_PRESETS } from '../data/workoutPresets';
 import {
   callServerless,
@@ -35,10 +38,13 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
   }
 
   async function handleResetPreset() {
+    const ok = await confirmAction('Сбросить упражнения программы к стандартным? Ваши правки удалятся.');
+    if (!ok) return;
     await resetCustomProgramDays(preset.id);
     setDays(preset.days);
     setSelectedDayKey(preset.days[0]?.key || '');
     onProfileUpdate({ _programRev: Date.now() });
+    toast.info('Программа сброшена к стандартной');
   }
 
   const currentDay = days.find((d) => d.key === selectedDayKey) || days[0];
@@ -87,11 +93,8 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      <div>
-        <div className="muted" style={{ marginBottom: 6 }}>
-          Программа тренировок
-        </div>
+    <div className="stack">
+      <Field label="Программа тренировок">
         <select
           className="select"
           value={preset.id}
@@ -103,26 +106,29 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
             </option>
           ))}
         </select>
-        <div className="muted" style={{ marginTop: 4 }}>
-          {preset.subtitle}
-        </div>
-      </div>
+        <span className="muted text-xs">{preset.subtitle}</span>
+      </Field>
 
       <div>
-        <div className="row" style={{ marginBottom: 6 }}>
-          <span className="muted">Упражнения по дням</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={handleResetPreset}>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <span className="section-label" style={{ margin: 0 }}>
+            Упражнения по дням
+          </span>
+          <button type="button" className="link-btn row-start" style={{ gap: 4 }} onClick={handleResetPreset}>
             <RotateCcw size={13} /> Сбросить
           </button>
         </div>
 
-        <div className="pill-tabs" style={{ marginBottom: 8 }}>
+        <div className="chip-row" style={{ marginBottom: 10 }}>
           {days.map((d) => (
             <button
               key={d.key}
               type="button"
-              className={`pill ${currentDay?.key === d.key ? 'active' : ''}`}
-              onClick={() => setSelectedDayKey(d.key)}
+              className={`chip chip-sm ${currentDay?.key === d.key ? 'active' : ''}`}
+              onClick={() => {
+                if (currentDay?.key !== d.key) haptic.select();
+                setSelectedDayKey(d.key);
+              }}
             >
               {d.title}
             </button>
@@ -130,33 +136,32 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
         </div>
 
         {currentDay && (
-          <div style={{ display: 'grid', gap: 8 }}>
+          <div className="stack-sm">
+            {currentDay.exercises.length === 0 && (
+              <EmptyState icon={Dumbbell} title="На этот день упражнений нет">
+                Добавьте их из списка ниже
+              </EmptyState>
+            )}
+
             {currentDay.exercises.map((ex, idx) => (
-              <div
-                key={ex.id}
-                style={{
-                  background: 'var(--bg)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 10,
-                  padding: 8,
-                  display: 'grid',
-                  gap: 6,
-                }}
-              >
+              <div key={ex.id} className="tile stack-sm" style={{ marginTop: 0 }}>
                 <div className="row">
-                  <strong style={{ fontSize: 13 }}>{ex.name}</strong>
+                  <span className="strong">{ex.name}</span>
                   <button
                     type="button"
-                    className="icon-btn"
-                    onClick={() => handleDeleteExercise(idx)}
+                    className="icon-btn icon-btn-sm is-plain"
+                    onClick={() => {
+                      haptic.tap();
+                      handleDeleteExercise(idx);
+                    }}
                     aria-label="Удалить упражнение"
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
-                <div className="row" style={{ justifyContent: 'flex-start' }}>
+                <div className="row-start">
                   <input
-                    className="input"
+                    className="input input-sm num"
                     type="number"
                     min="1"
                     max="10"
@@ -166,72 +171,66 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                         baseSets: Math.max(1, Number(e.target.value) || 3),
                       })
                     }
-                    style={{ maxWidth: 65, padding: '5px 8px', fontSize: 13 }}
+                    style={{ maxWidth: 64 }}
                   />
                   <span className="muted">подх. ×</span>
                   <input
-                    className="input"
+                    className="input input-sm num"
                     value={ex.reps}
                     onChange={(e) => handleUpdateExercise(idx, { reps: e.target.value })}
                     placeholder="8–12"
-                    style={{ maxWidth: 90, padding: '5px 8px', fontSize: 13 }}
+                    style={{ maxWidth: 84 }}
                   />
                   <span className="muted">повт.</span>
                 </div>
               </div>
             ))}
 
-            {/* Curated exercise picker (no manual input) */}
-            <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-              <div className="row" style={{ marginBottom: 6 }}>
-                <span className="muted">Добавить на этот день:</span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setShowAllExercises(!showAllExercises)}
-                >
-                  {showAllExercises ? 'Только для этого дня' : 'Показать все'}
-                </button>
-              </div>
+            <hr className="divider" />
 
-              {availableToAdd.length === 0 ? (
-                <div className="muted">Все подходящие упражнения уже добавлены.</div>
-              ) : (
-                <div style={{ maxHeight: 190, overflowY: 'auto', display: 'grid', gap: 6 }}>
-                  {availableToAdd.map((item) => (
-                    <div
-                      key={item.id}
-                      className="row"
-                      style={{
-                        background: 'var(--bg)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 10,
-                        padding: '6px 10px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 500 }}>{item.name}</div>
-                        <div className="muted" style={{ fontSize: 12 }}>
-                          {item.baseSets} × {item.reps} ·{' '}
-                          {item.progressionType === 'lower_compound'
-                            ? 'База низ (+5%)'
-                            : item.progressionType === 'upper_compound'
-                            ? 'База верх (+2.5–5%)'
-                            : 'Изоляция (двойная прогр.)'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => handleAddFromCatalog(item)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className="row">
+              <span className="section-label" style={{ margin: 0 }}>
+                Добавить на этот день
+              </span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setShowAllExercises(!showAllExercises)}
+              >
+                {showAllExercises ? 'Только подходящие' : 'Показать все'}
+              </button>
             </div>
+
+            {availableToAdd.length === 0 ? (
+              <div className="muted">Все подходящие упражнения уже добавлены.</div>
+            ) : (
+              <div>
+                {availableToAdd.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="list-btn"
+                    onClick={() => {
+                      haptic.tap();
+                      handleAddFromCatalog(item);
+                    }}
+                  >
+                    <div className="grow">
+                      <div className="item-title">{item.name}</div>
+                      <div className="muted text-xs">
+                        {item.baseSets} × {item.reps} ·{' '}
+                        {item.progressionType === 'lower_compound'
+                          ? 'База низ (+5%)'
+                          : item.progressionType === 'upper_compound'
+                          ? 'База верх (+2.5–5%)'
+                          : 'Изоляция (двойная прогр.)'}
+                      </div>
+                    </div>
+                    <Plus size={18} className="plus" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

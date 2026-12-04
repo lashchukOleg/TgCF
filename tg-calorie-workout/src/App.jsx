@@ -1,20 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Dumbbell, Settings, Utensils, X } from 'lucide-react';
+import { Dumbbell, Settings, Utensils } from 'lucide-react';
 import NutritionTab from './components/NutritionTab';
 import WorkoutTab from './components/WorkoutTab';
 import WorkoutSettingsSection from './components/WorkoutSettingsSection';
+import { Field, Segmented, Sheet, Spinner, Toaster } from './components/ui';
 import {
   callServerless,
   getLocalGeminiKey,
   initTelegramUi,
-  isTelegramServerless,
   setLocalGeminiKey,
 } from './lib/tgBridge';
+import { haptic } from './lib/tgUi';
+import { toast } from './lib/toast';
 
 const GOAL_MODES = [
   { id: 'deficit', label: 'Дефицит', factor: 0.85, p: 0.3, f: 0.25, c: 0.45 },
   { id: 'maintain', label: 'Поддержание', factor: 1.0, p: 0.25, f: 0.3, c: 0.45 },
   { id: 'surplus', label: 'Набор', factor: 1.15, p: 0.25, f: 0.25, c: 0.5 },
+];
+
+const TABS = [
+  { id: 'nutrition', title: 'Питание', navLabel: 'Калории', icon: Utensils },
+  { id: 'workout', title: 'Тренировки', navLabel: 'Тренировки', icon: Dumbbell },
 ];
 
 function calcMacros(calories, goalMode) {
@@ -27,8 +34,39 @@ function calcMacros(calories, goalMode) {
   };
 }
 
+function todayLabel() {
+  const s = new Date().toLocaleDateString('ru-RU', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function LoadingSkeleton() {
+  return (
+    <div className="tab-view">
+      <div className="card">
+        <div className="skeleton" style={{ height: 14, width: '40%', marginBottom: 10 }} />
+        <div className="skeleton" style={{ height: 30, width: '65%', marginBottom: 14 }} />
+        <div className="skeleton" style={{ height: 8, marginBottom: 14 }} />
+        <div className="macro-grid" style={{ marginTop: 0 }}>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="skeleton" style={{ height: 58 }} />
+          ))}
+        </div>
+      </div>
+      <div className="card">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="skeleton" style={{ height: 36, marginBottom: 10 }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
-  const [tab, setTab] = useState('nutrition'); // 'nutrition' | 'workout'
+  const [tab, setTab] = useState('nutrition');
   const [loading, setLoading] = useState(true);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [profile, setProfile] = useState({
@@ -44,7 +82,8 @@ export default function App() {
   const [workouts, setWorkouts] = useState([]);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState('nutrition'); // 'nutrition' | 'workout'
+  const [settingsTab, setSettingsTab] = useState('nutrition');
+  const [savingSettings, setSavingSettings] = useState(false);
   const [geminiKey, setGeminiKey] = useState(() => getLocalGeminiKey());
   const [goalDraft, setGoalDraft] = useState({
     dailyCalorieGoal: 2200,
@@ -70,6 +109,8 @@ export default function App() {
       }
       setFoods(data.foods || []);
       setWorkouts(data.workouts || []);
+    } catch (err) {
+      toast.error(err.message || 'Не удалось загрузить данные');
     } finally {
       setLoading(false);
     }
@@ -139,176 +180,179 @@ export default function App() {
 
   async function handleSaveSettings(e) {
     e.preventDefault();
-    setLocalGeminiKey(geminiKey);
-    const updated = await callServerless('updateProfile', goalDraft);
-    setProfile((prev) => ({ ...prev, ...updated }));
-    setShowSettings(false);
+    setSavingSettings(true);
+    try {
+      setLocalGeminiKey(geminiKey);
+      const updated = await callServerless('updateProfile', goalDraft);
+      setProfile((prev) => ({ ...prev, ...updated }));
+      setShowSettings(false);
+      toast.success('Настройки сохранены');
+    } catch (err) {
+      toast.error(err.message || 'Не удалось сохранить настройки');
+    } finally {
+      setSavingSettings(false);
+    }
   }
+
+  const currentTab = TABS.find((t) => t.id === tab) || TABS[0];
 
   return (
     <div className="app">
+      <Toaster />
+
       <header className="header">
         <div>
-          <h1>{tab === 'nutrition' ? 'Питание' : 'Тренировки'}</h1>
-          <div className="muted">
-            {isTelegramServerless() ? 'Telegram Serverless' : 'Telegram CloudStorage'}
-          </div>
+          <h1>{currentTab.title}</h1>
+          <div className="muted">{todayLabel()}</div>
         </div>
         <button
           type="button"
           className="icon-btn"
-          onClick={() => setShowSettings(!showSettings)}
+          onClick={() => {
+            haptic.tap();
+            setShowSettings(true);
+          }}
           aria-label="Настройки"
         >
-          {showSettings ? <X size={18} /> : <Settings size={18} />}
+          <Settings size={18} />
         </button>
       </header>
 
       {showSettings && (
-        <div className="card" style={{ display: 'grid', gap: 12 }}>
-          <div className="pill-tabs" style={{ marginBottom: 0 }}>
-            <button
-              type="button"
-              className={`pill ${settingsTab === 'nutrition' ? 'active' : ''}`}
-              onClick={() => setSettingsTab('nutrition')}
-            >
-              Питание и API
-            </button>
-            <button
-              type="button"
-              className={`pill ${settingsTab === 'workout' ? 'active' : ''}`}
-              onClick={() => setSettingsTab('workout')}
-            >
-              Тренировки
-            </button>
+        <Sheet title="Настройки" tall onClose={() => setShowSettings(false)}>
+          <div className="stack">
+            <Segmented
+              value={settingsTab}
+              onChange={setSettingsTab}
+              options={[
+                { id: 'nutrition', label: 'Питание и ИИ' },
+                { id: 'workout', label: 'Тренировки' },
+              ]}
+            />
+
+            {settingsTab === 'nutrition' ? (
+              <form onSubmit={handleSaveSettings} className="stack">
+                <div>
+                  <div className="section-label">Цель</div>
+                  <Segmented
+                    value={goalDraft.goalMode}
+                    onChange={handleGoalModeSelect}
+                    options={GOAL_MODES.map((g) => ({ id: g.id, label: g.label }))}
+                  />
+                  <div className="muted" style={{ marginTop: 6 }}>
+                    Калории и БЖУ пересчитываются автоматически — можно поправить вручную.
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <Field label="Калории, ккал">
+                    <input
+                      className="input num"
+                      type="number"
+                      inputMode="numeric"
+                      value={goalDraft.dailyCalorieGoal}
+                      onChange={(e) => handleCaloriesChange(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Белки, г">
+                    <input
+                      className="input num"
+                      type="number"
+                      inputMode="numeric"
+                      value={goalDraft.proteinGoal}
+                      onChange={(e) =>
+                        setGoalDraft({ ...goalDraft, proteinGoal: Number(e.target.value) })
+                      }
+                    />
+                  </Field>
+                  <Field label="Жиры, г">
+                    <input
+                      className="input num"
+                      type="number"
+                      inputMode="numeric"
+                      value={goalDraft.fatGoal}
+                      onChange={(e) => setGoalDraft({ ...goalDraft, fatGoal: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="Углеводы, г">
+                    <input
+                      className="input num"
+                      type="number"
+                      inputMode="numeric"
+                      value={goalDraft.carbsGoal}
+                      onChange={(e) =>
+                        setGoalDraft({ ...goalDraft, carbsGoal: Number(e.target.value) })
+                      }
+                    />
+                  </Field>
+                </div>
+
+                <Field label="Gemini API ключ — для распознавания фото и голоса">
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="AIza..."
+                    autoComplete="off"
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                  />
+                </Field>
+
+                <button className="btn btn-block" type="submit" disabled={savingSettings}>
+                  {savingSettings ? <Spinner /> : null}
+                  Сохранить
+                </button>
+              </form>
+            ) : (
+              <WorkoutSettingsSection
+                profile={profile}
+                onProfileUpdate={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
+              />
+            )}
           </div>
+        </Sheet>
+      )}
 
-          {settingsTab === 'nutrition' ? (
-            <form onSubmit={handleSaveSettings} style={{ display: 'grid', gap: 10 }}>
-              <div>
-                <div className="muted" style={{ marginBottom: 6 }}>
-                  Режим (авторасчёт калорий и БЖУ)
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                  {GOAL_MODES.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      className={`pill ${goalDraft.goalMode === g.id ? 'active' : ''}`}
-                      style={{ textAlign: 'center' }}
-                      onClick={() => handleGoalModeSelect(g.id)}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <div>
-                  <div className="muted">Калории</div>
-                  <input
-                    className="input"
-                    type="number"
-                    inputMode="numeric"
-                    value={goalDraft.dailyCalorieGoal}
-                    onChange={(e) => handleCaloriesChange(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <div className="muted">Белки (г)</div>
-                  <input
-                    className="input"
-                    type="number"
-                    inputMode="numeric"
-                    value={goalDraft.proteinGoal}
-                    onChange={(e) =>
-                      setGoalDraft({ ...goalDraft, proteinGoal: Number(e.target.value) })
-                    }
-                  />
-                </div>
-                <div>
-                  <div className="muted">Жиры (г)</div>
-                  <input
-                    className="input"
-                    type="number"
-                    inputMode="numeric"
-                    value={goalDraft.fatGoal}
-                    onChange={(e) =>
-                      setGoalDraft({ ...goalDraft, fatGoal: Number(e.target.value) })
-                    }
-                  />
-                </div>
-                <div>
-                  <div className="muted">Углеводы (г)</div>
-                  <input
-                    className="input"
-                    type="number"
-                    inputMode="numeric"
-                    value={goalDraft.carbsGoal}
-                    onChange={(e) =>
-                      setGoalDraft({ ...goalDraft, carbsGoal: Number(e.target.value) })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="muted">Gemini API Key (для фото и голоса)</div>
-                <input
-                  className="input"
-                  type="password"
-                  placeholder="AIza..."
-                  value={geminiKey}
-                  onChange={(e) => setGeminiKey(e.target.value)}
-                />
-              </div>
-
-              <button className="btn" type="submit">
-                Сохранить настройки
-              </button>
-            </form>
+      {loading ? (
+        <LoadingSkeleton />
+      ) : (
+        <div className="tab-view" key={tab}>
+          {tab === 'nutrition' ? (
+            <NutritionTab profile={profile} foods={foods} onFoodsChanged={refreshState} />
           ) : (
-            <WorkoutSettingsSection
+            <WorkoutTab
               profile={profile}
+              workouts={workouts}
               onProfileUpdate={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
+              onWorkoutsChanged={refreshState}
             />
           )}
         </div>
       )}
 
-      {loading ? (
-        <div className="card muted">Загрузка...</div>
-      ) : tab === 'nutrition' ? (
-        <NutritionTab profile={profile} foods={foods} onFoodsChanged={refreshState} />
-      ) : (
-        <WorkoutTab
-          profile={profile}
-          workouts={workouts}
-          onProfileUpdate={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
-          onWorkoutsChanged={refreshState}
-        />
-      )}
-
       {!keyboardOpen && (
         <nav className="bottom-nav">
           <div className="bottom-nav-inner">
-            <button
-              type="button"
-              className={`nav-item ${tab === 'nutrition' ? 'active' : ''}`}
-              onClick={() => setTab('nutrition')}
-            >
-              <Utensils size={18} />
-              <span>Калории</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${tab === 'workout' ? 'active' : ''}`}
-              onClick={() => setTab('workout')}
-            >
-              <Dumbbell size={18} />
-              <span>Тренировки</span>
-            </button>
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`nav-item ${tab === t.id ? 'active' : ''}`}
+                  onClick={() => {
+                    if (tab !== t.id) haptic.select();
+                    setTab(t.id);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  <span className="nav-item-icon">
+                    <Icon size={20} />
+                  </span>
+                  <span>{t.navLabel}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
       )}
