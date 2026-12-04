@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Quagga from '@ericblade/quagga2';
-import { Camera, ScanBarcode, X } from 'lucide-react';
+import { Camera, Keyboard, X } from 'lucide-react';
 import { lookupBarcode } from '../lib/openFoodFacts';
 
 const READERS = ['ean_reader', 'ean_8_reader', 'upc_reader', 'upc_e_reader', 'code_128_reader'];
 
 export default function BarcodeModal({ onSelectProduct, onClose }) {
   const [manualCode, setManualCode] = useState('');
+  const [showManual, setShowManual] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState('Наведите камеру на штрихкод...');
+  const [status, setStatus] = useState('Наведите камеру на штрихкод');
   const [error, setError] = useState('');
-  const [cameraActive, setCameraActive] = useState(true);
   const scannerRef = useRef(null);
   const seenCountsRef = useRef({});
   const lockedRef = useRef(false);
@@ -47,9 +47,9 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       (err) => {
         if (!mounted) return;
         if (err) {
-          setCameraActive(false);
           setStatus('');
-          setError('Камера недоступна — сфотографируйте штрихкод или введите цифры вручную.');
+          setShowManual(true);
+          setError('Камера недоступна — сфотографируйте штрихкод или введите цифры.');
           return;
         }
         Quagga.start();
@@ -64,7 +64,6 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       const count = (seenCountsRef.current[code] || 0) + 1;
       seenCountsRef.current[code] = count;
 
-      // Require 2 matching reads to prevent false positives
       if (count >= 2) {
         lockedRef.current = true;
         setStatus(`Найден код: ${code}`);
@@ -73,7 +72,6 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
         } catch {
           // ignore
         }
-        setCameraActive(false);
         handleLookup(code);
       }
     };
@@ -94,7 +92,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
   async function handleLookup(code) {
     setError('');
     setLoading(true);
-    setStatus(`Ищем ${code} в Open Food Facts...`);
+    setStatus(`Ищем ${code}...`);
     try {
       const product = await lookupBarcode(code);
       onSelectProduct(product);
@@ -112,7 +110,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
     if (!file) return;
     setError('');
     setLoading(true);
-    setStatus('Распознаём штрихкод на фото...');
+    setStatus('Распознаём фото...');
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -131,7 +129,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
           if (code) {
             handleLookup(code);
           } else {
-            setError('Штрихкод на фото не распознан. Попробуйте ближе/чётче или введите цифры.');
+            setError('Штрихкод на фото не распознан. Попробуйте чётче или введите цифры.');
             setStatus('');
             setLoading(false);
           }
@@ -146,72 +144,175 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
   }
 
   return (
-    <div className="card" style={{ position: 'relative' }}>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <ScanBarcode size={18} /> Сканер штрихкода
-        </strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
-          <X size={16} />
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 100,
+        background: '#000',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {/* Full-screen live camera */}
+      <div
+        ref={scannerRef}
+        className="quagga-viewport"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          overflow: 'hidden',
+        }}
+      />
+
+      {/* Centered scan frame */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          width: '80%',
+          maxWidth: 320,
+          height: 150,
+          border: '2px solid rgba(255,255,255,0.9)',
+          borderRadius: 16,
+          boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)',
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Top bar */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '16px',
+        }}
+      >
+        <div
+          style={{
+            background: 'rgba(0,0,0,0.65)',
+            color: '#fff',
+            padding: '6px 12px',
+            borderRadius: 999,
+            fontSize: 13,
+          }}
+        >
+          {status || 'Сканер штрихкода'}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Закрыть"
+          style={{
+            background: 'rgba(0,0,0,0.65)',
+            color: '#fff',
+            border: '1px solid rgba(255,255,255,0.25)',
+            width: 38,
+            height: 38,
+            borderRadius: '50%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <X size={20} />
         </button>
       </div>
 
-      {cameraActive && (
-        <div
-          ref={scannerRef}
-          className="quagga-viewport"
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: 220,
-            borderRadius: 10,
-            overflow: 'hidden',
-            marginBottom: 8,
-            background: '#000',
-          }}
-        />
-      )}
-
-      {status && <div className="muted" style={{ marginBottom: 8 }}>{status}</div>}
-
-      <label
-        className="btn btn-ghost"
-        style={{ width: '100%', marginBottom: 10, cursor: 'pointer' }}
-      >
-        <Camera size={16} /> Сфотографировать штрихкод
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          style={{ display: 'none' }}
-          onChange={handleScanPhoto}
-        />
-      </label>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleLookup(manualCode);
+      {/* Bottom controls */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          marginTop: 'auto',
+          padding: '16px 16px max(24px, env(safe-area-inset-bottom))',
+          display: 'grid',
+          gap: 10,
         }}
-        className="row"
       >
-        <input
-          className="input"
-          inputMode="numeric"
-          placeholder="Цифры штрихкода (напр. 5902409704167)"
-          value={manualCode}
-          onChange={(e) => setManualCode(e.target.value)}
-        />
-        <button className="btn" type="submit" disabled={loading || !manualCode.trim()}>
-          {loading ? '...' : 'Найти'}
-        </button>
-      </form>
+        {error && (
+          <div
+            style={{
+              background: 'rgba(220,38,38,0.9)',
+              color: '#fff',
+              padding: '8px 12px',
+              borderRadius: 10,
+              fontSize: 13,
+            }}
+          >
+            {error}
+          </div>
+        )}
 
-      {error && (
-        <p className="muted" style={{ color: '#dc2626', marginTop: 8, marginBottom: 0 }}>
-          {error}
-        </p>
-      )}
+        {showManual && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLookup(manualCode);
+            }}
+            className="row"
+            style={{
+              background: 'rgba(20,20,20,0.9)',
+              padding: 10,
+              borderRadius: 12,
+            }}
+          >
+            <input
+              className="input"
+              inputMode="numeric"
+              placeholder="Цифры штрихкода"
+              value={manualCode}
+              onChange={(e) => setManualCode(e.target.value)}
+            />
+            <button className="btn" type="submit" disabled={loading || !manualCode.trim()}>
+              {loading ? '...' : 'Найти'}
+            </button>
+          </form>
+        )}
+
+        <div className="row" style={{ gap: 8 }}>
+          <label
+            className="btn"
+            style={{
+              flex: 1,
+              background: 'rgba(255,255,255,0.18)',
+              color: '#fff',
+              backdropFilter: 'blur(8px)',
+              cursor: 'pointer',
+            }}
+          >
+            <Camera size={16} /> По фото
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              style={{ display: 'none' }}
+              onChange={handleScanPhoto}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn"
+            style={{
+              flex: 1,
+              background: 'rgba(255,255,255,0.18)',
+              color: '#fff',
+              backdropFilter: 'blur(8px)',
+            }}
+            onClick={() => setShowManual(!showManual)}
+          >
+            <Keyboard size={16} /> Ввести цифры
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
