@@ -11,29 +11,14 @@ import {
   setLocalGeminiKey,
 } from './lib/tgBridge';
 import { localDateStr } from './lib/date';
+import { GOAL_MODES, applyCaloriesInput, switchGoalMode } from './lib/nutrition';
 import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
-
-const GOAL_MODES = [
-  { id: 'deficit', label: 'Дефицит', factor: 0.85, p: 0.3, f: 0.25, c: 0.45 },
-  { id: 'maintain', label: 'Поддержание', factor: 1.0, p: 0.25, f: 0.3, c: 0.45 },
-  { id: 'surplus', label: 'Набор', factor: 1.15, p: 0.25, f: 0.25, c: 0.5 },
-];
 
 const TABS = [
   { id: 'nutrition', title: 'Питание', navLabel: 'Калории', icon: Utensils },
   { id: 'workout', title: 'Тренировки', navLabel: 'Тренировки', icon: Dumbbell },
 ];
-
-function calcMacros(calories, goalMode) {
-  const kcal = Math.max(800, Number(calories) || 2200);
-  const cfg = GOAL_MODES.find((g) => g.id === goalMode) || GOAL_MODES[1];
-  return {
-    proteinGoal: Math.round((kcal * cfg.p) / 4),
-    fatGoal: Math.round((kcal * cfg.f) / 9),
-    carbsGoal: Math.round((kcal * cfg.c) / 4),
-  };
-}
 
 function todayLabel() {
   const s = new Date().toLocaleDateString('ru-RU', {
@@ -182,27 +167,11 @@ export default function App() {
   }, []);
 
   function handleGoalModeSelect(nextMode) {
-    const prevCfg = GOAL_MODES.find((g) => g.id === goalDraft.goalMode) || GOAL_MODES[1];
-    const nextCfg = GOAL_MODES.find((g) => g.id === nextMode) || GOAL_MODES[1];
-    const baseMaint = (Number(goalDraft.dailyCalorieGoal) || 2200) / prevCfg.factor;
-    const nextCalories = Math.round((baseMaint * nextCfg.factor) / 10) * 10;
-    const macros = calcMacros(nextCalories, nextMode);
-    setGoalDraft({
-      ...goalDraft,
-      goalMode: nextMode,
-      dailyCalorieGoal: nextCalories,
-      ...macros,
-    });
+    setGoalDraft(switchGoalMode(goalDraft, nextMode));
   }
 
   function handleCaloriesChange(val) {
-    const kcal = Number(val) || 0;
-    if (kcal >= 800) {
-      const macros = calcMacros(kcal, goalDraft.goalMode);
-      setGoalDraft({ ...goalDraft, dailyCalorieGoal: kcal, ...macros });
-    } else {
-      setGoalDraft({ ...goalDraft, dailyCalorieGoal: kcal });
-    }
+    setGoalDraft(applyCaloriesInput(goalDraft, val));
   }
 
   async function handleSaveSettings(e) {

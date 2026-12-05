@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { AlertCircle, CheckCircle2, Info, Minus, Plus, X } from 'lucide-react';
 import { useBackButton, haptic } from '../lib/tgUi';
 import { dismissToast, useToasts } from '../lib/toast';
+import { scalePer100g } from '../lib/nutrition';
 
 /* ------------------------------------------------------------------------ */
 /* Bottom sheet                                                              */
@@ -170,14 +171,14 @@ export function GramsControl({ value, onChange, step = 10 }) {
   );
 }
 
-/** Сводка КБЖУ для выбранной граммовки */
+/** Сводка КБЖУ для выбранной граммовки — ровно то, что попадёт в дневник */
 export function MacroSummary({ per100g, grams }) {
-  const f = (Number(grams) || 0) / 100;
+  const s = scalePer100g(per100g, grams);
   const items = [
-    { label: 'ккал', val: Math.round((Number(per100g?.calories) || 0) * f) },
-    { label: 'белки', val: ((Number(per100g?.protein) || 0) * f).toFixed(1) },
-    { label: 'жиры', val: ((Number(per100g?.fat) || 0) * f).toFixed(1) },
-    { label: 'углев.', val: ((Number(per100g?.carbs) || 0) * f).toFixed(1) },
+    { label: 'ккал', val: s.calories },
+    { label: 'белки', val: s.protein },
+    { label: 'жиры', val: s.fat },
+    { label: 'углев.', val: s.carbs },
   ];
   return (
     <div className="product-macros">

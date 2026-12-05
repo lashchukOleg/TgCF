@@ -1,23 +1,40 @@
 const OFF_BASE = 'https://world.openfoodfacts.org';
 const OFF_SEARCH = 'https://search.openfoodfacts.org';
 
-function normalizeProduct(p) {
+// Число из поля OFF: бывает строкой, иногда с запятой («12,5»)
+function num(v) {
+  if (v === null || v === undefined || v === '') return 0;
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Ответ Open Food Facts → { code, name, brand, per100g }.
+ * Калории: energy-kcal_100g → energy_100g (кДж / 4.184) → из БЖУ (4/9/4).
+ * Поле energy-kcal без _100g НЕ используем: это значение «как указано на упаковке»,
+ * оно может быть на порцию.
+ */
+export function normalizeProduct(p) {
   if (!p) return null;
   const n = p.nutriments || {};
+  const protein = num(n.proteins_100g);
+  const fat = num(n.fat_100g);
+  const carbs = num(n.carbohydrates_100g);
   const kcal =
-    Number(n['energy-kcal_100g']) ||
-    Number(n['energy-kcal']) ||
-    (Number(n['energy_100g']) ? Math.round(Number(n['energy_100g']) / 4.184) : 0);
+    num(n['energy-kcal_100g']) ||
+    (num(n.energy_100g) ? num(n.energy_100g) / 4.184 : 0) ||
+    protein * 4 + fat * 9 + carbs * 4;
 
+  const name = String(p.product_name_ru || p.product_name || p.generic_name || '').trim();
   return {
     code: p.code || '',
-    name: p.product_name_ru || p.product_name || p.generic_name || 'Без названия',
-    brand: Array.isArray(p.brands) ? p.brands.join(', ') : p.brands || '',
+    name: name || 'Без названия',
+    brand: Array.isArray(p.brands) ? p.brands.join(', ') : String(p.brands || '').trim(),
     per100g: {
-      calories: Math.round(kcal) || 0,
-      protein: Number((Number(n.proteins_100g) || 0).toFixed(1)),
-      fat: Number((Number(n.fat_100g) || 0).toFixed(1)),
-      carbs: Number((Number(n.carbohydrates_100g) || 0).toFixed(1)),
+      calories: Math.round(kcal),
+      protein: Math.round(protein * 10) / 10,
+      fat: Math.round(fat * 10) / 10,
+      carbs: Math.round(carbs * 10) / 10,
     },
   };
 }

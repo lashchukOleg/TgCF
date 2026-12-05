@@ -21,6 +21,14 @@ import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
 import { callServerless, getCustomFoods, saveCustomFood } from '../lib/tgBridge';
 import { addDays, fullDayLabel, localDateStr, relativeDayLabel } from '../lib/date';
+import {
+  buildFoodLogItem,
+  dayBalance,
+  groupFoodsByMeal,
+  macroColor,
+  rescaleFoodLog,
+  sumTotals,
+} from '../lib/nutrition';
 import { haptic } from '../lib/tgUi';
 import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
@@ -37,31 +45,10 @@ function mealLabel(id) {
   return MEALS.find((m) => m.id === id)?.label || id;
 }
 
-function lerpChannel(a, b, t) {
-  return Math.round(a + (b - a) * t);
-}
-
 // Серый → зелёный (норма) → красный (перебор)
 function getMacroStyle(current, goal) {
-  const safeGoal = Math.max(1, Number(goal) || 1);
-  const ratio = Math.max(0, (Number(current) || 0) / safeGoal);
-
-  let r;
-  let g;
-  let b;
-  if (ratio <= 1) {
-    const t = Math.pow(ratio, 0.85);
-    r = lerpChannel(128, 34, t);
-    g = lerpChannel(134, 168, t);
-    b = lerpChannel(145, 97, t);
-  } else {
-    const t = Math.min(1, (ratio - 1) / 0.35);
-    r = lerpChannel(34, 229, t);
-    g = lerpChannel(168, 72, t);
-    b = lerpChannel(97, 77, t);
-  }
-
-  const active = ratio > 0.1;
+  const { ratio, rgb, active } = macroColor(current, goal);
+  const [r, g, b] = rgb;
   return {
     color: active ? `rgb(${r}, ${g}, ${b})` : 'var(--hint)',
     fillWidth: `${Math.min(100, Math.round(ratio * 100))}%`,
@@ -84,12 +71,6 @@ function fileToBase64(file) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-}
-
-function productTitle(p) {
-  return p.brand && p.brand !== 'База продуктов' && p.brand !== 'Моё'
-    ? `${p.name} (${p.brand})`
-    : p.name;
 }
 
 function DayNav({ date, loading, onChange }) {
@@ -182,6 +163,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   const [query, setQuery] = useState('');
   const [remoteResults, setRemoteResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [remoteError, setRemoteError] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [grams, setGrams] = useState('100');
   const [adding, setAdding] = useState(false);
@@ -220,6 +202,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setRemoteResults([]);
+      setRemoteError('');
       setSearching(false);
       return;
     }
@@ -227,13 +210,18 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
+      setRemoteError('');
       try {
         const list = await searchOpenFoodFacts(trimmed, { signal: controller.signal });
-        setRemoteResults(list);
+        if (!controller.signal.aborted) setRemoteResults(list);
       } catch (err) {
-        if (err.name !== 'AbortError') toast.error(err.message);
+        // Без тоста: локальные результаты уже на экране, ошибку показываем строкой в списке
+        if (err.name !== 'AbortError' && !controller.signal.aborted) {
+          setRemoteResults([]);
+          setRemoteError('Open Food Facts сейчас недоступен — показаны только «Моё» и частые продукты');
+        }
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 300);
 
@@ -249,36 +237,12 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     return [...instantMatches, ...filteredRemote];
   }, [instantMatches, remoteResults]);
 
-  const totals = useMemo(() => {
-    return foods.reduce(
-      (acc, f) => ({
-        calories: acc.calories + (Number(f.calories) || 0),
-        protein: acc.protein + (Number(f.protein) || 0),
-        fat: acc.fat + (Number(f.fat) || 0),
-        carbs: acc.carbs + (Number(f.carbs) || 0),
-      }),
-      { calories: 0, protein: 0, fat: 0, carbs: 0 }
-    );
-  }, [foods]);
-
-  const foodsByMeal = useMemo(() => {
-    const known = new Set(MEALS.map((m) => m.id));
-    const groups = [
-      ...MEALS,
-      { id: '__other', label: 'Другое', match: (f) => !known.has(f.mealType) },
-    ];
-    return groups
-      .map((m) => {
-        const items = foods.filter(m.match || ((f) => f.mealType === m.id));
-        return { ...m, items, kcal: items.reduce((a, f) => a + (Number(f.calories) || 0), 0) };
-      })
-      .filter((g) => g.items.length > 0);
-  }, [foods]);
-
-  const goal = profile.dailyCalorieGoal || 2200;
-  const calPct = Math.min(100, Math.round((totals.calories / goal) * 100));
-  const remaining = Math.round(goal - totals.calories);
-  const isOver = remaining < 0;
+  const totals = useMemo(() => sumTotals(foods), [foods]);
+  const foodsByMeal = useMemo(() => groupFoodsByMeal(foods, MEALS), [foods]);
+  const { goal, remaining, isOver, percent: calPct } = dayBalance(
+    totals.calories,
+    profile.dailyCalorieGoal
+  );
 
   function openSearch() {
     haptic.tap();
@@ -298,19 +262,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     if (!product || adding) return;
     setAdding(true);
     try {
-      const safeGrams = Math.max(1, Number(targetGrams) || 100);
-      const factor = safeGrams / 100;
-      const item = {
-        mealType,
-        name: productTitle(product),
-        grams: safeGrams,
-        calories: Math.round((Number(product.per100g?.calories) || 0) * factor),
-        protein: Number(((Number(product.per100g?.protein) || 0) * factor).toFixed(1)),
-        fat: Number(((Number(product.per100g?.fat) || 0) * factor).toFixed(1)),
-        carbs: Number(((Number(product.per100g?.carbs) || 0) * factor).toFixed(1)),
-        source: product.code ? 'openfoodfacts' : 'manual',
-        barcode: product.code || null,
-      };
+      const item = buildFoodLogItem(product, targetGrams, mealType);
       await callServerless('addFoodLogs', { date, items: [item] });
       setBarcodeConfirm(null);
       closeSearch();
@@ -447,20 +399,12 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   }
 
   async function handleSaveGramsEdit(foodItem) {
-    const newGrams = Math.max(1, Number(editGrams) || 0);
-    if (!newGrams) return;
-    const oldGrams = Math.max(1, Number(foodItem.grams) || 100);
-    const ratio = newGrams / oldGrams;
+    if (!(Number(editGrams) > 0)) {
+      toast.error('Укажите граммовку больше нуля');
+      return;
+    }
     try {
-      await callServerless('updateFoodLog', {
-        date,
-        id: foodItem.id,
-        grams: newGrams,
-        calories: Math.round((Number(foodItem.calories) || 0) * ratio),
-        protein: Number(((Number(foodItem.protein) || 0) * ratio).toFixed(1)),
-        fat: Number(((Number(foodItem.fat) || 0) * ratio).toFixed(1)),
-        carbs: Number(((Number(foodItem.carbs) || 0) * ratio).toFixed(1)),
-      });
+      await callServerless('updateFoodLog', { date, ...rescaleFoodLog(foodItem, editGrams) });
       haptic.success();
       setEditingId(null);
       onFoodsChanged();
@@ -481,7 +425,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   }
 
   const aiTotalKcal = aiConfirm
-    ? Math.round(aiConfirm.items.reduce((a, it) => a + (Number(it.calories) || 0), 0))
+    ? Math.round(sumTotals(aiConfirm.items).calories)
     : 0;
 
   return (
@@ -758,6 +702,8 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 />
                 {searching && <Spinner />}
               </div>
+
+              {remoteError && query.trim() !== '' && <div className="muted text-xs">{remoteError}</div>}
 
               {query.trim() === '' ? (
                 <EmptyState icon={Search} title="Начните вводить название">

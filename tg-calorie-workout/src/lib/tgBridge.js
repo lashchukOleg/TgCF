@@ -333,9 +333,12 @@ async function handleClientFallback(endpoint, payload) {
       return state.profile;
     case 'addFoodLogs': {
       const items = Array.isArray(payload.items) ? payload.items : [payload];
+      // Монотонные id: Date.now() + idx давал совпадения при добавлениях в ту же миллисекунду
+      const maxId = state.foods.reduce((m, f) => Math.max(m, Number(f.id) || 0), 0);
+      const firstId = Math.max(Date.now(), maxId + 1);
       const inserted = items.map((item, idx) => ({
         ...item,
-        id: Date.now() + idx,
+        id: firstId + idx,
         date: item.date || today,
       }));
       state.foods.push(...inserted);
