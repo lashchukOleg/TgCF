@@ -631,6 +631,76 @@ button:focus-visible {
    Питание
    ========================================================================= */
 
+.day-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.day-nav .icon-btn {
+  background: var(--surface);
+}
+
+.day-nav .icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.day-nav-center {
+  text-align: center;
+  min-width: 0;
+}
+
+.day-nav-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.day-nav-title:active {
+  background: var(--surface);
+}
+
+/* нативный выбор даты поверх заголовка — прозрачный */
+.day-nav-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.day-nav-picker::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.day-content {
+  animation: fade-in var(--dur) var(--ease-out);
+  transition: opacity var(--dur-fast);
+}
+
+.day-content.is-loading {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .kcal-big {
   font-size: 32px;
   font-weight: 800;

@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   Camera,
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Mic,
   Pencil,
   Plus,
@@ -17,6 +20,7 @@ import {
 import { matchCommonFoods } from '../data/commonFoodsRu';
 import { searchOpenFoodFacts } from '../lib/openFoodFacts';
 import { callServerless, getCustomFoods, saveCustomFood } from '../lib/tgBridge';
+import { addDays, fullDayLabel, localDateStr, relativeDayLabel } from '../lib/date';
 import { haptic } from '../lib/tgUi';
 import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
@@ -88,7 +92,89 @@ function productTitle(p) {
     : p.name;
 }
 
-export default function NutritionTab({ profile, foods, onFoodsChanged }) {
+function DayNav({ date, loading, onChange }) {
+  const today = localDateStr();
+  const isToday = date === today;
+  const pickerRef = useRef(null);
+
+  function go(n) {
+    const next = addDays(date, n);
+    if (next > today) return;
+    haptic.select();
+    onChange(next);
+  }
+
+  return (
+    <div className="day-nav">
+      <button type="button" className="icon-btn" onClick={() => go(-1)} aria-label="Предыдущий день">
+        <ChevronLeft size={18} />
+      </button>
+
+      <div className="day-nav-center">
+        <label className="day-nav-title">
+          {loading ? <Spinner /> : <CalendarDays size={16} className="text-accent" />}
+          <span>{relativeDayLabel(date)}</span>
+          <ChevronDown size={15} className="muted" />
+          <input
+            ref={pickerRef}
+            type="date"
+            className="day-nav-picker"
+            max={today}
+            value={date}
+            aria-label="Выбрать дату"
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker?.();
+              } catch {
+                /* старые браузеры — откроется штатно */
+              }
+            }}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v && v <= today) {
+                haptic.select();
+                onChange(v);
+              }
+            }}
+          />
+        </label>
+        <div className="muted text-xs">
+          {fullDayLabel(date)}
+          {!isToday && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="link-btn text-xs"
+                onClick={() => {
+                  haptic.select();
+                  onChange(today);
+                }}
+              >
+                к сегодня
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => go(1)}
+        disabled={isToday}
+        aria-label="Следующий день"
+      >
+        <ChevronRight size={18} />
+      </button>
+    </div>
+  );
+}
+
+export default function NutritionTab({ profile, foods, date, dayLoading, onDateChange, onFoodsChanged }) {
+  const isToday = date === localDateStr();
+  const dayShort = relativeDayLabel(date).toLowerCase();
+  const addedMessage = (msg) => (isToday ? msg : `${msg} · ${dayShort}`);
   const [mode, setMode] = useState(null); // 'search' | 'barcode' | null
   const [mealType, setMealType] = useState('lunch');
 
@@ -225,10 +311,10 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         source: product.code ? 'openfoodfacts' : 'manual',
         barcode: product.code || null,
       };
-      await callServerless('addFoodLogs', { items: [item] });
+      await callServerless('addFoodLogs', { date, items: [item] });
       setBarcodeConfirm(null);
       closeSearch();
-      toast.success(`Добавлено в «${mealLabel(mealType)}»`);
+      toast.success(addedMessage(`Добавлено в «${mealLabel(mealType)}»`));
       await onFoodsChanged();
     } catch (err) {
       toast.error(err.message || 'Не удалось добавить продукт');
@@ -252,10 +338,10 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         source: 'manual',
       };
       await saveCustomFood(item);
-      await callServerless('addFoodLogs', { items: [item] });
+      await callServerless('addFoodLogs', { date, items: [item] });
       setManual({ name: '', calories: '', protein: '', fat: '', carbs: '' });
       closeSearch();
-      toast.success('Продукт добавлен и сохранён в «Моё»');
+      toast.success(addedMessage('Продукт добавлен и сохранён в «Моё»'));
       await onFoodsChanged();
     } catch (err) {
       toast.error(err.message || 'Не удалось добавить продукт');
@@ -343,13 +429,14 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     setAdding(true);
     try {
       await callServerless('addFoodLogs', {
+        date,
         items: aiConfirm.items.map((it) => ({
           ...it,
           mealType,
           source: aiConfirm.source,
         })),
       });
-      toast.success(`Добавлено: ${aiConfirm.items.length} в «${mealLabel(mealType)}»`);
+      toast.success(addedMessage(`Добавлено: ${aiConfirm.items.length} в «${mealLabel(mealType)}»`));
       setAiConfirm(null);
       await onFoodsChanged();
     } catch (err) {
@@ -366,6 +453,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
     const ratio = newGrams / oldGrams;
     try {
       await callServerless('updateFoodLog', {
+        date,
         id: foodItem.id,
         grams: newGrams,
         calories: Math.round((Number(foodItem.calories) || 0) * ratio),
@@ -384,7 +472,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
   async function handleDelete(f) {
     haptic.tap();
     try {
-      await callServerless('deleteFoodLog', { id: f.id });
+      await callServerless('deleteFoodLog', { date, id: f.id });
       toast.info(`Удалено: ${f.name}`);
       onFoodsChanged();
     } catch (err) {
@@ -407,11 +495,14 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
         onChange={handleDirectPhotoSelect}
       />
 
+      <DayNav date={date} loading={dayLoading} onChange={onDateChange} />
+
+      <div className={`day-content ${dayLoading ? 'is-loading' : ''}`} key={date}>
       {/* Сводка дня */}
       <div className="card">
         <div className="row" style={{ alignItems: 'flex-end', marginBottom: 10 }}>
           <div>
-            <div className="muted">Съедено сегодня</div>
+            <div className="muted">{isToday ? 'Съедено сегодня' : `Съедено · ${dayShort}`}</div>
             <div className="kcal-big num">
               {Math.round(totals.calories)}
               <span className="muted" style={{ fontSize: 15, fontWeight: 500, letterSpacing: 0 }}>
@@ -421,7 +512,7 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div className="muted">{isOver ? 'Сверх нормы' : 'Осталось'}</div>
+            <div className="muted">{isOver ? 'Сверх нормы' : isToday ? 'Осталось' : 'Недобор'}</div>
             <div className={`strong num ${isOver ? 'text-danger' : ''}`} style={{ fontSize: 17 }}>
               {Math.abs(remaining)} ккал
             </div>
@@ -454,10 +545,11 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
           })}
         </div>
       </div>
+      </div>
 
       {/* Приём пищи */}
       <div className="section-label" style={{ paddingLeft: 4 }}>
-        Добавить в приём пищи
+        {isToday ? 'Добавить в приём пищи' : `Добавить за ${fullDayLabel(date)}`}
       </div>
       <div className="chip-row" style={{ marginBottom: 10 }}>
         {MEALS.map((m) => (
@@ -755,16 +847,22 @@ export default function NutritionTab({ profile, foods, onFoodsChanged }) {
       )}
 
       {/* Дневник питания */}
-      <div className="card">
+      <div className={`card day-content ${dayLoading ? 'is-loading' : ''}`} key={`diary-${date}`}>
         <div className="card-title">
-          <span>Дневник питания</span>
+          <span>{isToday ? 'Дневник питания' : `Дневник · ${dayShort}`}</span>
           {foods.length > 0 && <span className="badge">{foods.length}</span>}
         </div>
 
         {foods.length === 0 ? (
-          <EmptyState icon={Utensils} title="Пока пусто">
-            Добавьте первый продукт — поиском, штрихкодом, фото или голосом
-          </EmptyState>
+          isToday ? (
+            <EmptyState icon={Utensils} title="Пока пусто">
+              Добавьте первый продукт — поиском, штрихкодом, фото или голосом
+            </EmptyState>
+          ) : (
+            <EmptyState icon={CalendarDays} title="В этот день записей нет">
+              Забыли записать? Добавьте продукты — они попадут в {fullDayLabel(date)}
+            </EmptyState>
+          )
         ) : (
           foodsByMeal.map((group) => (
             <div key={group.id} className="meal-group">

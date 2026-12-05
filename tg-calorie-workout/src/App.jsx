@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dumbbell, Settings, Utensils } from 'lucide-react';
 import NutritionTab from './components/NutritionTab';
 import WorkoutTab from './components/WorkoutTab';
@@ -10,6 +10,7 @@ import {
   initTelegramUi,
   setLocalGeminiKey,
 } from './lib/tgBridge';
+import { localDateStr } from './lib/date';
 import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
 
@@ -93,9 +94,18 @@ export default function App() {
     goalMode: 'maintain',
   });
 
-  const refreshState = useCallback(async () => {
+  // Дата, за которую показывается питание (по умолчанию — сегодня)
+  const [foodDate, setFoodDate] = useState(() => localDateStr());
+  const [dayLoading, setDayLoading] = useState(false);
+  const foodDateRef = useRef(foodDate);
+  const requestIdRef = useRef(0);
+
+  const refreshState = useCallback(async (date = foodDateRef.current) => {
+    const requestId = ++requestIdRef.current;
     try {
-      const data = await callServerless('getState', {});
+      const data = await callServerless('getState', { date });
+      // Пользователь уже перелистнул на другой день — устаревший ответ игнорируем
+      if (requestId !== requestIdRef.current) return;
       if (data.profile) {
         const mode = data.profile.goalMode || 'maintain';
         setProfile({ ...data.profile, goalMode: mode });
@@ -110,11 +120,24 @@ export default function App() {
       setFoods(data.foods || []);
       setWorkouts(data.workouts || []);
     } catch (err) {
-      toast.error(err.message || 'Не удалось загрузить данные');
+      if (requestId === requestIdRef.current) {
+        toast.error(err.message || 'Не удалось загрузить данные');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setDayLoading(false);
+      }
     }
   }, []);
+
+  function handleFoodDateChange(nextDate) {
+    if (!nextDate || nextDate === foodDateRef.current) return;
+    foodDateRef.current = nextDate;
+    setFoodDate(nextDate);
+    setDayLoading(true);
+    refreshState(nextDate);
+  }
 
   useEffect(() => {
     initTelegramUi();
@@ -125,7 +148,11 @@ export default function App() {
     const isInputTag = (el) => {
       if (!el) return false;
       const tag = el.tagName;
-      return (tag === 'INPUT' && el.type !== 'file') || tag === 'TEXTAREA' || tag === 'SELECT';
+      return (
+        (tag === 'INPUT' && el.type !== 'file' && el.type !== 'date') ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT'
+      );
     };
 
     const onFocusIn = (e) => {
@@ -318,13 +345,20 @@ export default function App() {
       ) : (
         <div className="tab-view" key={tab}>
           {tab === 'nutrition' ? (
-            <NutritionTab profile={profile} foods={foods} onFoodsChanged={refreshState} />
+            <NutritionTab
+              profile={profile}
+              foods={foods}
+              date={foodDate}
+              dayLoading={dayLoading}
+              onDateChange={handleFoodDateChange}
+              onFoodsChanged={() => refreshState()}
+            />
           ) : (
             <WorkoutTab
               profile={profile}
               workouts={workouts}
               onProfileUpdate={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
-              onWorkoutsChanged={refreshState}
+              onWorkoutsChanged={() => refreshState()}
             />
           )}
         </div>
