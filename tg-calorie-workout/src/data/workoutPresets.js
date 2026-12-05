@@ -302,18 +302,26 @@ function weightIncrement(meta, w, step) {
  * Сводка одной тренировки упражнения: рабочий (максимальный) вес и минимальные
  * повторы среди подходов с этим весом — «все рабочие подходы сделаны на N».
  * Для гравитрона «рабочий» — подход с наименьшей помощью.
+ *
+ * countSets — сколько подходов учитывать (план без бонусных). Берутся лучшие
+ * countSets подходов с рабочим весом: дополнительный 4-й подход пиковой недели,
+ * сделанный «на усталости», не отменяет прибавку, если план выполнен.
  */
-export function summarizeSession(sets, equipment) {
+export function summarizeSession(sets, equipment, countSets = Infinity) {
   const valid = (sets || [])
     .map((s) => ({ weightKg: Number(s.weightKg) || 0, reps: Number(s.reps) || 0 }))
     .filter((s) => s.reps > 0);
   if (!valid.length) return null;
   const weights = valid.map((s) => s.weightKg);
   const top = equipment === 'assisted' ? Math.min(...weights) : Math.max(...weights);
-  const atTop = valid.filter((s) => s.weightKg === top);
+  const counted = valid
+    .filter((s) => s.weightKg === top)
+    .map((s) => s.reps)
+    .sort((a, b) => b - a)
+    .slice(0, Math.max(1, countSets));
   return {
     weightKg: top,
-    reps: Math.min(...atTop.map((s) => s.reps)),
+    reps: Math.min(...counted),
     setsCount: valid.length,
   };
 }
@@ -334,6 +342,47 @@ export function summarizeSession(sets, equipment) {
  * - Разгрузка → −10% веса (минимум 1 шаг), подходы ~вдвое меньше.
  * - Гравитрон (assisted) — всё наоборот: прогресс = меньше помощи.
  */
+/** a лучше b: больше вес (у гравитрона — меньше помощь), при равном весе — больше повторов */
+function isBetterSummary(a, b, assisted) {
+  if (!b) return true;
+  if (a.weightKg !== b.weightKg) return assisted ? a.weightKg < b.weightKg : a.weightKg > b.weightKg;
+  return a.reps > b.reps;
+}
+
+/**
+ * Ориентир для рекомендации. Обычно — последняя тренировка не на разгрузке.
+ * В первую неделю нового цикла — лучшая неделя прошлого цикла: если план
+ * выполнен на 2-й неделе, а пик дался тяжелее, прибавка не теряется.
+ */
+function pickReference(sessions, meta, weekNumber) {
+  const assisted = meta.equipment === 'assisted';
+  const planSets = Math.max(1, Number(meta.baseSets) || 3);
+  const summarize = (sess) => summarizeSession(sess.sets, meta.equipment, planSets);
+
+  let i = sessions.findIndex((x) => x.weekNumber !== DELOAD_WEEK);
+  if (i < 0) {
+    const last = sessions[0];
+    return last ? { ref: last, sum: summarize(last) } : { ref: null, sum: null };
+  }
+  let ref = sessions[i];
+  let sum = summarize(ref);
+  if (weekNumber !== 1 || !Number.isFinite(ref.weekNumber)) return { ref, sum };
+
+  // Идём назад по неделям прошлого цикла (3 → 2 → 1), до разгрузки или начала цикла
+  let prevWeek = ref.weekNumber;
+  for (i += 1; i < sessions.length; i += 1) {
+    const x = sessions[i];
+    if (x.weekNumber === DELOAD_WEEK || !(x.weekNumber <= prevWeek)) break;
+    prevWeek = x.weekNumber;
+    const xs = summarize(x);
+    if (xs && isBetterSummary(xs, sum, assisted)) {
+      ref = x;
+      sum = xs;
+    }
+  }
+  return { ref, sum };
+}
+
 export function getRecommendation({ exercise, sessions = [], weekNumber }) {
   const meta = resolveExerciseMeta(exercise);
   const [lo, hi] = parseRepRange(meta.reps);
@@ -341,8 +390,7 @@ export function getRecommendation({ exercise, sessions = [], weekNumber }) {
   const assisted = meta.equipment === 'assisted';
   const isDeload = weekNumber === DELOAD_WEEK;
 
-  const ref = sessions.find((s) => s.weekNumber !== DELOAD_WEEK) || sessions[0];
-  const sum = ref ? summarizeSession(ref.sets, meta.equipment) : null;
+  const { ref, sum } = pickReference(sessions, meta, weekNumber);
 
   if (!sum) {
     return {

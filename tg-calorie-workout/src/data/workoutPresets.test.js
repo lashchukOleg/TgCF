@@ -217,3 +217,80 @@ describe('история и переименования', () => {
     expect(rec.reps).toBe(6);
   });
 });
+
+describe('пик не «съедает» прибавку (жим 65 кг, месяц за месяцем)', () => {
+  const bench = ex('bench_press'); // 6–8, 3 подхода, на пике 4
+  const s = (weekNumber, weightKg, reps, date) => ({
+    date,
+    weekNumber,
+    sets: reps.map((r) => ({ weightKg, reps: r })),
+  });
+
+  it('4-й бонусный подход на пике не отменяет прибавку, если 3 основных на 8', () => {
+    expect(summarizeSession(s(3, 65, [8, 8, 8, 6]).sets, 'barbell', 3).reps).toBe(8);
+    const rec = getRecommendation({ exercise: bench, sessions: [s(3, 65, [8, 8, 8, 6], 'w3')], weekNumber: 1 });
+    expect(rec.weightKg).toBe(67.5);
+    expect(rec.trend).toBe('up');
+  });
+
+  it('порядок подходов не важен: 6/8/8/8 тоже план выполнен', () => {
+    const rec = getRecommendation({ exercise: bench, sessions: [s(3, 65, [6, 8, 8, 8], 'w3')], weekNumber: 1 });
+    expect(rec.weightKg).toBe(67.5);
+  });
+
+  it('если в основных подходах не дотянул (8/8/6) — вес держим, как и раньше', () => {
+    const rec = getRecommendation({ exercise: bench, sessions: [s(3, 65, [8, 8, 6, 5], 'w3')], weekNumber: 2 });
+    expect(rec.weightKg).toBe(65);
+  });
+
+  it('новый цикл берёт лучшую неделю прошлого: 8/8/8 на 2-й неделе, тяжёлый пик → 67,5', () => {
+    const sessions = [
+      s(4, 57.5, [8, 8], 'w4'),
+      s(3, 65, [7, 7, 6, 5], 'w3'),
+      s(2, 65, [8, 8, 8], 'w2'),
+      s(1, 65, [7, 7, 6], 'w1'),
+    ];
+    const rec = getRecommendation({ exercise: bench, sessions, weekNumber: 1 });
+    expect(rec.weightKg).toBe(67.5);
+    expect(rec.reference.date).toBe('w2');
+  });
+
+  it('лучшая неделя ищется только в прошлом цикле, не в позапрошлом', () => {
+    const sessions = [
+      s(3, 60, [7, 7, 6, 6], 'c2w3'),
+      s(2, 60, [7, 7, 7], 'c2w2'),
+      s(1, 60, [6, 6, 6], 'c2w1'),
+      s(3, 62.5, [8, 8, 8, 8], 'c1w3'), // позапрошлый цикл, без записанной разгрузки
+    ];
+    const rec = getRecommendation({ exercise: bench, sessions, weekNumber: 1 });
+    expect(rec.reference.date).toBe('c2w2');
+    expect(rec.weightKg).toBe(60);
+  });
+
+  it('внутри цикла ориентир — последняя тренировка (откат тоже виден)', () => {
+    const rec = getRecommendation({
+      exercise: bench,
+      sessions: [s(2, 65, [3, 3, 3], 'w2'), s(1, 65, [8, 8, 8], 'w1')],
+      weekNumber: 3,
+    });
+    expect(rec.weightKg).toBe(62.5);
+  });
+
+  it('симуляция как у пользователя: +1 повтор в неделю, на пике 4-й подход на 2 хуже → новый месяц начинается с 67,5', () => {
+    const sessions = [];
+    const starts = [];
+    for (let c = 0; c < 3; c++) {
+      for (let wk = 1; wk <= 4; wk++) {
+        const rec =
+          c === 0 && wk === 1
+            ? { weightKg: 65, sets: 3, reps: 6 }
+            : getRecommendation({ exercise: bench, sessions, weekNumber: wk });
+        if (wk === 1) starts.push(rec.weightKg);
+        const reps = Array.from({ length: rec.sets }, (_, i) => (wk === 3 && i === 3 ? rec.reps - 2 : rec.reps));
+        sessions.unshift(s(wk, rec.weightKg, reps, `c${c}w${wk}`));
+      }
+    }
+    // Месяц 1: 6 → 7 → 8/8/8/6 повторов на 65 кг. Раньше месяц 2 снова начинался с 65.
+    expect(starts).toEqual([65, 67.5, 70]);
+  });
+});
