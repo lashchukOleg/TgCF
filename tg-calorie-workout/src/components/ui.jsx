@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { AlertCircle, CheckCircle2, Info, Minus, Plus, X } from 'lucide-react';
 import { useBackButton, haptic } from '../lib/tgUi';
+import { LIMITS, checkRange, clampNum } from '../lib/limits';
 import { dismissToast, useToasts } from '../lib/toast';
 import { scalePer100g } from '../lib/nutrition';
 
@@ -93,11 +94,16 @@ export function EmptyState({ icon: Icon, title, children }) {
   );
 }
 
-export function Field({ label, children }) {
+export function Field({ label, error, children }) {
   return (
-    <label className="field">
+    <label className={`field ${error ? 'has-error' : ''}`}>
       <span className="field-label">{label}</span>
       {children}
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
+      )}
     </label>
   );
 }
@@ -132,9 +138,10 @@ const GRAM_PRESETS = [50, 100, 150, 200, 300];
 
 export function GramsControl({ value, onChange, step = 10 }) {
   const num = Number(value) || 0;
+  const error = checkRange(value, LIMITS.grams);
   const set = (v) => {
     haptic.select();
-    onChange(String(Math.max(1, Math.round(v))));
+    onChange(String(Math.round(clampNum(v, LIMITS.grams))));
   };
   return (
     <div className="grams-control">
@@ -146,15 +153,22 @@ export function GramsControl({ value, onChange, step = 10 }) {
           className="input num"
           type="number"
           inputMode="decimal"
-          min="1"
+          min={LIMITS.grams.min}
+          max={LIMITS.grams.max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-label="Граммы"
+          aria-invalid={Boolean(error)}
         />
         <button type="button" className="icon-btn icon-btn-lg" onClick={() => set(num + step)} aria-label="Больше">
           <Plus size={18} />
         </button>
       </div>
+      {error && (
+        <div className="input-error" role="alert" style={{ textAlign: 'center' }}>
+          {error}
+        </div>
+      )}
       <div className="chip-row" style={{ justifyContent: 'center' }}>
         {GRAM_PRESETS.map((g) => (
           <button

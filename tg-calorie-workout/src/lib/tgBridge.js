@@ -1,6 +1,7 @@
 import { localDateStr } from './date';
 import { MODEL_CACHE_KEY, generateJson } from './gemini';
 import { buildAiRequest, sanitizeAiResult } from './aiPrompts';
+import { sanitizeFoodItem, sanitizeGoals } from './limits';
 
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
@@ -262,13 +263,14 @@ async function handleClientFallback(endpoint, payload) {
         saveLocalState(state);
       }
       return {
-        profile: state.profile,
-        foods: state.foods.filter((f) => f.date === today),
+        profile: sanitizeGoals(state.profile),
+        foods: state.foods.filter((f) => f.date === today).map(sanitizeFoodItem),
         workouts: state.workouts,
       };
     }
     case 'updateProfile':
-      state.profile = { ...state.profile, ...payload };
+      // Последний рубеж: даже если интерфейс пропустил мусор, в хранилище он не попадёт
+      state.profile = sanitizeGoals({ ...state.profile, ...payload });
       saveLocalState(state);
       cloudSet('fitmini_profile', state.profile);
       return state.profile;
@@ -278,7 +280,7 @@ async function handleClientFallback(endpoint, payload) {
       const maxId = state.foods.reduce((m, f) => Math.max(m, Number(f.id) || 0), 0);
       const firstId = Math.max(Date.now(), maxId + 1);
       const inserted = items.map((item, idx) => ({
-        ...item,
+        ...sanitizeFoodItem(item),
         id: firstId + idx,
         date: item.date || today,
       }));
@@ -293,14 +295,14 @@ async function handleClientFallback(endpoint, payload) {
     case 'updateFoodLog': {
       const idx = state.foods.findIndex((f) => f.id === payload.id);
       if (idx >= 0) {
-        state.foods[idx] = {
+        state.foods[idx] = sanitizeFoodItem({
           ...state.foods[idx],
           grams: payload.grams,
           calories: payload.calories,
           protein: payload.protein,
           fat: payload.fat,
           carbs: payload.carbs,
-        };
+        });
         saveLocalState(state);
         cloudSet(
           `fitmini_foods_${today}`,

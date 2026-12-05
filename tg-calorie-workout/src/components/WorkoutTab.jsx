@@ -47,6 +47,7 @@ import { localDateStr } from '../lib/date';
 import { MAX_RECORDING_MS, blobToBase64, recorderOptions } from '../lib/media';
 import { useElapsedSeconds } from '../lib/useElapsed';
 import { confirmAction, haptic } from '../lib/tgUi';
+import { LIMITS, checkRange, validateSets } from '../lib/limits';
 import { toast } from '../lib/toast';
 import ExercisePickerModal from './ExercisePickerModal';
 import { EmptyState, Spinner } from './ui';
@@ -332,6 +333,12 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }
 
   async function handleSaveDayWorkout() {
+    const setsError = validateSets(draftExercises);
+    if (setsError) {
+      haptic.error();
+      toast.error(setsError);
+      return;
+    }
     const cleaned = draftExercises
       .filter((ex) => ex.sets.length > 0)
       .map((ex) => ({
@@ -778,6 +785,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         type="number"
                         inputMode="decimal"
                         step="2.5"
+                        min="0"
+                        max={LIMITS.weightKg.max}
+                        aria-invalid={Boolean(checkRange(s.weightKg, LIMITS.weightKg, { required: false }))}
                         placeholder="кг"
                         aria-label={`Подход ${sIdx + 1}, вес`}
                         value={s.weightKg}
@@ -790,6 +800,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         className="input input-sm num"
                         type="number"
                         inputMode="numeric"
+                        min="0"
+                        max={LIMITS.reps.max}
+                        aria-invalid={Boolean(checkRange(s.reps, LIMITS.reps, { required: false }))}
                         placeholder="повт."
                         aria-label={`Подход ${sIdx + 1}, повторения`}
                         value={s.reps}

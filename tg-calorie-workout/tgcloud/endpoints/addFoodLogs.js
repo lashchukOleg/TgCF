@@ -1,6 +1,9 @@
 import { db, EndpointError } from 'sdk';
 import { foodLogs } from '../schema.js';
 
+// Лимиты совпадают с src/lib/limits.js: порция до 5 кг, до 900 ккал на 100 г
+const cap = (v, max) => Math.min(max, Math.max(0, Number(v) || 0));
+
 export default async function (input, ctx) {
   const user = ctx.initData?.user;
   if (!user) throw new EndpointError('Unauthorized');
@@ -19,11 +22,11 @@ export default async function (input, ctx) {
         date: item.date || date,
         mealType: item.mealType || 'lunch',
         name: String(item.name).slice(0, 160),
-        grams: Number(item.grams) || 100,
-        calories: Math.max(0, Number(item.calories) || 0),
-        protein: Math.max(0, Number(item.protein) || 0),
-        fat: Math.max(0, Number(item.fat) || 0),
-        carbs: Math.max(0, Number(item.carbs) || 0),
+        grams: Math.min(5000, Math.max(1, Number(item.grams) || 100)),
+        calories: cap(item.calories, 45000),
+        protein: cap(item.protein, 5000),
+        fat: cap(item.fat, 5000),
+        carbs: cap(item.carbs, 5000),
         source: item.source || 'manual',
         barcode: item.barcode || null,
         createdAt: now,

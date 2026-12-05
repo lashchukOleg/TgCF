@@ -1,6 +1,8 @@
 // Промпты и JSON-схемы для распознавания еды и тренировок через Gemini.
 // Схема (responseSchema) заставляет модель вернуть ровно нужные поля — без разбора «свободного» текста.
 
+import { LIMITS, sanitizeFoodItem } from './limits';
+
 const FOOD_ITEM_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -162,7 +164,10 @@ export function sanitizeAiResult(task, res) {
         .map((e) => ({
           name: String(e.name).trim(),
           sets: (Array.isArray(e.sets) ? e.sets : [])
-            .map((s) => ({ weightKg: r1(s?.weightKg), reps: Math.round(num(s?.reps)) }))
+            .map((s) => ({
+              weightKg: Math.min(LIMITS.weightKg.max, r1(s?.weightKg)),
+              reps: Math.min(LIMITS.reps.max, Math.round(num(s?.reps))),
+            }))
             .filter((s) => s.reps > 0),
         }))
         .filter((e) => e.sets.length > 0),
@@ -170,14 +175,17 @@ export function sanitizeAiResult(task, res) {
   }
   const items = (Array.isArray(data.items) ? data.items : [])
     .filter((it) => String(it?.name || '').trim())
-    .map((it) => ({
-      name: String(it.name).trim(),
-      grams: Math.max(1, Math.round(num(it.grams)) || 100),
-      calories: Math.round(num(it.calories)),
-      protein: r1(it.protein),
-      fat: r1(it.fat),
-      carbs: r1(it.carbs),
-    }));
+    .map((it) =>
+      // Подрезаем «галлюцинации» модели теми же лимитами, что и ручной ввод
+      sanitizeFoodItem({
+        name: String(it.name).trim(),
+        grams: Math.max(1, Math.round(num(it.grams)) || 100),
+        calories: Math.round(num(it.calories)),
+        protein: r1(it.protein),
+        fat: r1(it.fat),
+        carbs: r1(it.carbs),
+      })
+    );
   return {
     ...(data.transcript ? { transcript: String(data.transcript) } : {}),
     ...(data.note ? { note: String(data.note) } : {}),

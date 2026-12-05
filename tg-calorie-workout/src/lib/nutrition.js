@@ -1,6 +1,8 @@
 // Чистые функции расчёта питания: нормы КБЖУ, пересчёт по граммовке, итоги дня.
 // Вынесены из компонентов, чтобы их можно было покрыть тестами.
 
+import { LIMITS, clampNum } from './limits';
+
 export const GOAL_MODES = [
   { id: 'deficit', label: 'Дефицит', factor: 0.85, p: 0.3, f: 0.25, c: 0.45 },
   { id: 'maintain', label: 'Поддержание', factor: 1.0, p: 0.25, f: 0.3, c: 0.45 },
@@ -8,7 +10,9 @@ export const GOAL_MODES = [
 ];
 
 export const KCAL_PER_GRAM = { protein: 4, fat: 9, carbs: 4 };
-export const MIN_CALORIES = 800;
+
+export const MIN_CALORIES = LIMITS.dailyCalorieGoal.min;
+export const MAX_CALORIES = LIMITS.dailyCalorieGoal.max;
 export const DEFAULT_CALORIES = 2200;
 
 function goalMode(id) {
@@ -35,15 +39,17 @@ export function calcMacros(calories, mode) {
 export function switchGoalMode(draft, nextMode) {
   const prev = goalMode(draft.goalMode);
   const next = goalMode(nextMode);
-  const maintenance = (Number(draft.dailyCalorieGoal) || DEFAULT_CALORIES) / prev.factor;
-  const dailyCalorieGoal = Math.round((maintenance * next.factor) / 10) * 10;
+  const current = clampNum(draft.dailyCalorieGoal, LIMITS.dailyCalorieGoal, DEFAULT_CALORIES);
+  const maintenance = current / prev.factor;
+  const dailyCalorieGoal = clampNum(Math.round((maintenance * next.factor) / 10) * 10, LIMITS.dailyCalorieGoal);
   return { ...draft, goalMode: next.id, dailyCalorieGoal, ...calcMacros(dailyCalorieGoal, next.id) };
 }
 
 /** Ввод калорий вручную: при валидном значении БЖУ пересчитываются. */
 export function applyCaloriesInput(draft, value) {
   const kcal = Number(value) || 0;
-  if (kcal >= MIN_CALORIES) {
+  // БЖУ пересчитываем только для допустимой цели: промежуточный ввод («25») и мусор («1e22») их не трогают
+  if (kcal >= MIN_CALORIES && kcal <= MAX_CALORIES) {
     return { ...draft, dailyCalorieGoal: kcal, ...calcMacros(kcal, draft.goalMode) };
   }
   return { ...draft, dailyCalorieGoal: kcal };
@@ -82,7 +88,7 @@ export function buildFoodLogItem(product, grams, mealType) {
 
 /** Новая граммовка для записи дневника — пропорцией от текущих значений. */
 export function rescaleFoodLog(item, newGrams) {
-  const g = Math.max(1, Number(newGrams) || 0);
+  const g = clampNum(newGrams, LIMITS.grams, 1);
   const ratio = g / Math.max(1, Number(item.grams) || 100);
   return {
     id: item.id,

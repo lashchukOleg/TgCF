@@ -14,6 +14,7 @@ import {
 import { localDateStr } from './lib/date';
 import { testGeminiConnection } from './lib/gemini';
 import { GOAL_MODES, applyCaloriesInput, switchGoalMode } from './lib/nutrition';
+import { LIMITS, sanitizeFoodItem, sanitizeGoals, validateGoals } from './lib/limits';
 import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
 
@@ -95,17 +96,19 @@ export default function App() {
       // Пользователь уже перелистнул на другой день — устаревший ответ игнорируем
       if (requestId !== requestIdRef.current) return;
       if (data.profile) {
-        const mode = data.profile.goalMode || 'maintain';
-        setProfile({ ...data.profile, goalMode: mode });
+        // Цели, сохранённые до появления лимитов (например, 1e+23 ккал), подрезаются
+        const prof = sanitizeGoals(data.profile);
+        const mode = prof.goalMode || 'maintain';
+        setProfile({ ...prof, goalMode: mode });
         setGoalDraft({
-          dailyCalorieGoal: data.profile.dailyCalorieGoal,
-          proteinGoal: data.profile.proteinGoal,
-          fatGoal: data.profile.fatGoal,
-          carbsGoal: data.profile.carbsGoal,
+          dailyCalorieGoal: prof.dailyCalorieGoal,
+          proteinGoal: prof.proteinGoal,
+          fatGoal: prof.fatGoal,
+          carbsGoal: prof.carbsGoal,
           goalMode: mode,
         });
       }
-      setFoods(data.foods || []);
+      setFoods((data.foods || []).map(sanitizeFoodItem));
       setWorkouts(data.workouts || []);
     } catch (err) {
       if (requestId === requestIdRef.current) {
@@ -191,6 +194,12 @@ export default function App() {
 
   async function handleSaveSettings(e) {
     e.preventDefault();
+    const firstError = Object.values(validateGoals(goalDraft))[0];
+    if (firstError) {
+      haptic.error();
+      toast.error(firstError);
+      return;
+    }
     setSavingSettings(true);
     try {
       setLocalGeminiKey(geminiKey);
@@ -205,6 +214,7 @@ export default function App() {
     }
   }
 
+  const goalErrors = validateGoals(goalDraft);
   const currentTab = TABS.find((t) => t.id === tab) || TABS[0];
 
   return (
@@ -242,7 +252,7 @@ export default function App() {
             />
 
             {settingsTab === 'nutrition' ? (
-              <form onSubmit={handleSaveSettings} className="stack">
+              <form onSubmit={handleSaveSettings} className="stack" noValidate>
                 <div>
                   <div className="section-label">Цель</div>
                   <Segmented
@@ -256,40 +266,52 @@ export default function App() {
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <Field label="Калории, ккал">
+                  <Field label="Калории, ккал" error={goalErrors.dailyCalorieGoal}>
                     <input
                       className="input num"
                       type="number"
                       inputMode="numeric"
+                      min={LIMITS.dailyCalorieGoal.min}
+                      max={LIMITS.dailyCalorieGoal.max}
+                      aria-invalid={Boolean(goalErrors.dailyCalorieGoal)}
                       value={goalDraft.dailyCalorieGoal}
                       onChange={(e) => handleCaloriesChange(e.target.value)}
                     />
                   </Field>
-                  <Field label="Белки, г">
+                  <Field label="Белки, г" error={goalErrors.proteinGoal}>
                     <input
                       className="input num"
                       type="number"
                       inputMode="numeric"
+                      min={LIMITS.proteinGoal.min}
+                      max={LIMITS.proteinGoal.max}
+                      aria-invalid={Boolean(goalErrors.proteinGoal)}
                       value={goalDraft.proteinGoal}
                       onChange={(e) =>
                         setGoalDraft({ ...goalDraft, proteinGoal: Number(e.target.value) })
                       }
                     />
                   </Field>
-                  <Field label="Жиры, г">
+                  <Field label="Жиры, г" error={goalErrors.fatGoal}>
                     <input
                       className="input num"
                       type="number"
                       inputMode="numeric"
+                      min={LIMITS.fatGoal.min}
+                      max={LIMITS.fatGoal.max}
+                      aria-invalid={Boolean(goalErrors.fatGoal)}
                       value={goalDraft.fatGoal}
                       onChange={(e) => setGoalDraft({ ...goalDraft, fatGoal: Number(e.target.value) })}
                     />
                   </Field>
-                  <Field label="Углеводы, г">
+                  <Field label="Углеводы, г" error={goalErrors.carbsGoal}>
                     <input
                       className="input num"
                       type="number"
                       inputMode="numeric"
+                      min={LIMITS.carbsGoal.min}
+                      max={LIMITS.carbsGoal.max}
+                      aria-invalid={Boolean(goalErrors.carbsGoal)}
                       value={goalDraft.carbsGoal}
                       onChange={(e) =>
                         setGoalDraft({ ...goalDraft, carbsGoal: Number(e.target.value) })

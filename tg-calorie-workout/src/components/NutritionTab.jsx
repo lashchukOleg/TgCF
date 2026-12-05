@@ -31,6 +31,7 @@ import {
 } from '../lib/nutrition';
 import { MAX_RECORDING_MS, blobToBase64, prepareImageForAi, recorderOptions } from '../lib/media';
 import { haptic } from '../lib/tgUi';
+import { LIMITS, checkRange, validatePer100 } from '../lib/limits';
 import { useElapsedSeconds } from '../lib/useElapsed';
 import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
@@ -233,6 +234,8 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   }, [instantMatches, remoteResults]);
 
   const totals = useMemo(() => sumTotals(foods), [foods]);
+  // Пока поле калорий пустое — не ругаемся, кнопка и так неактивна
+  const manualErrors = manual.calories === '' ? {} : validatePer100(manual);
   const foodsByMeal = useMemo(() => groupFoodsByMeal(foods, MEALS), [foods]);
   const { goal, remaining, isOver, percent: calPct } = dayBalance(
     totals.calories,
@@ -255,6 +258,12 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
 
   async function addNormalizedProduct(product, targetGrams) {
     if (!product || adding) return;
+    const gramsError = checkRange(targetGrams, LIMITS.grams);
+    if (gramsError) {
+      haptic.error();
+      toast.error(gramsError);
+      return;
+    }
     setAdding(true);
     try {
       const item = buildFoodLogItem(product, targetGrams, mealType);
@@ -273,6 +282,12 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   async function handleAddManual(e) {
     e.preventDefault();
     if (!manual.name.trim() || !manual.calories) return;
+    const firstError = Object.values(validatePer100(manual))[0];
+    if (firstError) {
+      haptic.error();
+      toast.error(firstError);
+      return;
+    }
     try {
       const item = {
         mealType,
@@ -411,8 +426,10 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   }
 
   async function handleSaveGramsEdit(foodItem) {
-    if (!(Number(editGrams) > 0)) {
-      toast.error('Укажите граммовку больше нуля');
+    const gramsError = checkRange(editGrams, LIMITS.grams);
+    if (gramsError) {
+      haptic.error();
+      toast.error(gramsError);
       return;
     }
     try {
@@ -765,7 +782,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                   <Pencil size={16} /> Ввести КБЖУ вручную
                 </button>
               ) : (
-                <form onSubmit={handleAddManual} className="stack-sm">
+                <form onSubmit={handleAddManual} className="stack-sm" noValidate>
                   <div className="section-label">Свой продукт · на 100 г</div>
                   <input
                     className="input"
@@ -785,17 +802,29 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                         className="input input-sm"
                         type="number"
                         inputMode="decimal"
+                        min="0"
+                        max={key === 'calories' ? LIMITS.kcalPer100.max : LIMITS.macroPer100.max}
                         placeholder={ph}
+                        aria-label={`${ph} на 100 г`}
+                        aria-invalid={Boolean(manualErrors[key])}
                         value={manual[key]}
                         onChange={(e) => setManual({ ...manual, [key]: e.target.value })}
                       />
                     ))}
                   </div>
-                  <div className="muted text-xs">Сохранится в «Моё» и будет находиться в поиске.</div>
+                  {Object.values(manualErrors)[0] ? (
+                    <div className="input-error" role="alert">
+                      {Object.values(manualErrors)[0]}
+                    </div>
+                  ) : (
+                    <div className="muted text-xs">
+                      Значения на 100 г. Сохранится в «Моё» и будет находиться в поиске.
+                    </div>
+                  )}
                   <button
                     className="btn btn-block"
                     type="submit"
-                    disabled={!manual.name.trim() || !manual.calories}
+                    disabled={!manual.name.trim() || !manual.calories || Object.keys(manualErrors).length > 0}
                   >
                     <Plus size={18} /> Добавить
                   </button>
@@ -849,7 +878,9 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                           className="input input-sm num"
                           type="number"
                           inputMode="decimal"
-                          min="1"
+                          min={LIMITS.grams.min}
+                          max={LIMITS.grams.max}
+                          aria-invalid={Boolean(checkRange(editGrams, LIMITS.grams))}
                           autoFocus
                           value={editGrams}
                           onChange={(e) => setEditGrams(e.target.value)}

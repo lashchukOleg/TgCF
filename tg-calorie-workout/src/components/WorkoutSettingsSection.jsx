@@ -10,6 +10,7 @@ import {
   resetCustomProgramDays,
   saveCustomProgramDays,
 } from '../lib/tgBridge';
+import { LIMITS, clampNum } from '../lib/limits';
 
 export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
   const activePresetId = profile.activePresetId || 'upper_lower';
@@ -168,7 +169,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                     value={ex.baseSets}
                     onChange={(e) =>
                       handleUpdateExercise(idx, {
-                        baseSets: Math.max(1, Number(e.target.value) || 3),
+                        baseSets: Math.round(clampNum(e.target.value, LIMITS.baseSets, 3)),
                       })
                     }
                     style={{ maxWidth: 64 }}
