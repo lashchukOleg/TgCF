@@ -30,7 +30,7 @@ export const MESOCYCLE_WEEKS = [
     badge: 'Умеренная',
     kind: 'base',
     rir: 3,
-    description: 'Стартовые рабочие веса, запас 3 повторения до отказа (RIR 3).',
+    description: 'Продолжаем с уровня до разгрузки. Запас 3 повторения до отказа (RIR 3).',
   },
   {
     week: 2,
@@ -38,7 +38,7 @@ export const MESOCYCLE_WEEKS = [
     badge: 'Прогрессия +',
     kind: 'progress',
     rir: 2,
-    description: 'Автоматическое повышение веса в базе и +1–2 повторения в изоляции (RIR 2).',
+    description: 'Двойная прогрессия: +1 повтор до верха диапазона, затем +вес (RIR 2).',
   },
   {
     week: 3,
@@ -46,7 +46,7 @@ export const MESOCYCLE_WEEKS = [
     badge: 'Тяжёлая',
     kind: 'heavy',
     rir: 1,
-    description: 'Пиковый стимул: +1 подход в базовых движениях и максимальный вес цикла (RIR 1).',
+    description: 'Пиковый стимул: +1 подход в базовых упражнениях, работа ближе к отказу (RIR 1).',
   },
   {
     week: 4,
@@ -54,54 +54,100 @@ export const MESOCYCLE_WEEKS = [
     badge: 'Лёгкая / Deload',
     kind: 'deload',
     rir: 4,
-    description: 'Объём снижен на ~45%, вес -10%, RIR 4 для восстановления перед новым циклом.',
+    description: 'Подходов ~вдвое меньше, вес −10%, RIR 4. Следующий цикл продолжит с уровня до разгрузки.',
   },
 ];
 
-// Curated catalog of exercises with muscle groups & evidence-based progression types
+// Каталог упражнений.
+// equipment определяет шаг веса:
+//   barbell — штанга (2.5 кг), dumbbell — гантели (1 кг до 10 кг, дальше 2 кг),
+//   stack — блок/тренажёр с плитками (2.5 кг), plate — тренажёр с блинами (5 кг),
+//   bodyweight — свой вес (+ отягощение 2.5 кг), assisted — гравитрон (вес = помощь, прогресс = меньше помощи)
 export const EXERCISE_CATALOG = [
   // Грудь (Push / Upper)
-  { id: 'bench_press', name: 'Жим штанги лёжа', muscle: 'Грудь', baseSets: 3, reps: '6–8', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'db_bench', name: 'Жим гантелей лёжа', muscle: 'Грудь', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'incline_db', name: 'Жим гантелей на наклонной', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'dips', name: 'Отжимания на брусьях', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push'] },
-  { id: 'pec_deck', name: 'Сведение рук в тренажёре (Бабочка)', muscle: 'Грудь', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
+  { id: 'bench_press', name: 'Жим штанги лёжа', muscle: 'Грудь', baseSets: 3, reps: '6–8', compound: true, progressionType: 'upper_compound', equipment: 'barbell', tags: ['upper', 'push', 'full_body'] },
+  { id: 'db_bench', name: 'Жим гантелей лёжа', muscle: 'Грудь', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', equipment: 'dumbbell', tags: ['upper', 'push', 'full_body'] },
+  { id: 'incline_db', name: 'Жим гантелей на наклонной', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', equipment: 'dumbbell', tags: ['upper', 'push', 'full_body'] },
+  { id: 'dips', name: 'Отжимания на брусьях', muscle: 'Грудь', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', equipment: 'bodyweight', tags: ['upper', 'push'] },
+  { id: 'pec_deck', name: 'Сведение рук в тренажёре (Бабочка)', muscle: 'Грудь', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['upper', 'push'] },
 
   // Спина (Pull / Upper)
-  { id: 'pullups', name: 'Подтягивания / Гравитрон', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'barbell_row', name: 'Тяга штанги в наклоне', muscle: 'Спина', baseSets: 3, reps: '6–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'lat_pulldown', name: 'Тяга верхнего блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'cable_row', name: 'Тяга горизонтального блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'db_row', name: 'Тяга гантели одной рукой', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'pullups', name: 'Подтягивания', aliases: ['Подтягивания / Гравитрон'], muscle: 'Спина', baseSets: 3, reps: '6–10', compound: true, progressionType: 'upper_compound', equipment: 'bodyweight', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'gravitron', name: 'Подтягивания в гравитроне', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', equipment: 'assisted', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'barbell_row', name: 'Тяга штанги в наклоне', muscle: 'Спина', baseSets: 3, reps: '6–10', compound: true, progressionType: 'upper_compound', equipment: 'barbell', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'lat_pulldown', name: 'Тяга верхнего блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', equipment: 'stack', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'cable_row', name: 'Тяга горизонтального блока', muscle: 'Спина', baseSets: 3, reps: '10–12', compound: true, progressionType: 'upper_compound', equipment: 'stack', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'db_row', name: 'Тяга гантели одной рукой', muscle: 'Спина', baseSets: 3, reps: '8–12', compound: true, progressionType: 'upper_compound', equipment: 'dumbbell', tags: ['upper', 'pull', 'full_body'] },
 
   // Плечи
-  { id: 'ohp', name: 'Армейский жим / Жим сидя', muscle: 'Плечи', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', tags: ['upper', 'push', 'full_body'] },
-  { id: 'lateral_raise', name: 'Махи гантелями в стороны', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
-  { id: 'face_pull', name: 'Тяга к лицу (задняя дельта)', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
+  { id: 'ohp', name: 'Армейский жим / Жим сидя', muscle: 'Плечи', baseSets: 3, reps: '8–10', compound: true, progressionType: 'upper_compound', equipment: 'barbell', tags: ['upper', 'push', 'full_body'] },
+  { id: 'lateral_raise', name: 'Махи гантелями в стороны', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'dumbbell', tags: ['upper', 'push', 'full_body'] },
+  { id: 'face_pull', name: 'Тяга к лицу (задняя дельта)', muscle: 'Плечи', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['upper', 'pull'] },
 
   // Руки
-  { id: 'bicep_curl', name: 'Сгибание рук с гантелями', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull', 'full_body'] },
-  { id: 'barbell_curl', name: 'Сгибание рук со штангой', muscle: 'Руки', baseSets: 3, reps: '8–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
-  { id: 'hammer_curl', name: 'Молотки', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'pull'] },
-  { id: 'tricep_push', name: 'Разгибание рук на блоке', muscle: 'Руки', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['upper', 'push', 'full_body'] },
-  { id: 'tricep_db', name: 'Разгибание руки с гантелью', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
-  { id: 'french_press', name: 'Французский жим', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', tags: ['upper', 'push'] },
+  { id: 'bicep_curl', name: 'Сгибание рук с гантелями', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', equipment: 'dumbbell', tags: ['upper', 'pull', 'full_body'] },
+  { id: 'barbell_curl', name: 'Сгибание рук со штангой', muscle: 'Руки', baseSets: 3, reps: '8–12', compound: false, progressionType: 'isolation', equipment: 'barbell', tags: ['upper', 'pull'] },
+  { id: 'hammer_curl', name: 'Молотки', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', equipment: 'dumbbell', tags: ['upper', 'pull'] },
+  { id: 'tricep_push', name: 'Разгибание рук на блоке', muscle: 'Руки', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['upper', 'push', 'full_body'] },
+  { id: 'tricep_db', name: 'Разгибание руки с гантелью', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', equipment: 'dumbbell', tags: ['upper', 'push'] },
+  { id: 'french_press', name: 'Французский жим', muscle: 'Руки', baseSets: 3, reps: '10–12', compound: false, progressionType: 'isolation', equipment: 'barbell', tags: ['upper', 'push'] },
 
   // Ноги (Lower / Legs)
-  { id: 'squat', name: 'Приседания со штангой', muscle: 'Ноги', baseSets: 3, reps: '6–8', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'rdl', name: 'Румынская тяга', muscle: 'Ноги', baseSets: 3, reps: '8–10', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'leg_press', name: 'Жим ногами', muscle: 'Ноги', baseSets: 3, reps: '10–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs', 'full_body'] },
-  { id: 'hip_thrust', name: 'Ягодичный мост со штангой', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
-  { id: 'bulgarian', name: 'Болгарские выпады', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', tags: ['lower', 'legs'] },
-  { id: 'leg_ext', name: 'Разгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
-  { id: 'leg_curl', name: 'Сгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs'] },
-  { id: 'calf_raise', name: 'Подъём на носки (икры)', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'squat', name: 'Приседания со штангой', muscle: 'Ноги', baseSets: 3, reps: '6–8', compound: true, progressionType: 'lower_compound', equipment: 'barbell', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'rdl', name: 'Румынская тяга', muscle: 'Ноги', baseSets: 3, reps: '8–10', compound: true, progressionType: 'lower_compound', equipment: 'barbell', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'leg_press', name: 'Жим ногами', muscle: 'Ноги', baseSets: 3, reps: '10–12', compound: true, progressionType: 'lower_compound', equipment: 'plate', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'hip_thrust', name: 'Ягодичный мост со штангой', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', equipment: 'barbell', tags: ['lower', 'legs'] },
+  { id: 'bulgarian', name: 'Болгарские выпады', muscle: 'Ноги', baseSets: 3, reps: '8–12', compound: true, progressionType: 'lower_compound', equipment: 'dumbbell', tags: ['lower', 'legs'] },
+  { id: 'leg_ext', name: 'Разгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['lower', 'legs'] },
+  { id: 'leg_curl', name: 'Сгибание ног в тренажёре', muscle: 'Ноги', baseSets: 3, reps: '10–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['lower', 'legs'] },
+  { id: 'calf_raise', name: 'Подъём на носки (икры)', muscle: 'Ноги', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'stack', tags: ['lower', 'legs', 'full_body'] },
 
   // Пресс
-  { id: 'plank_abs', name: 'Скручивания / Пресс', muscle: 'Пресс', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', tags: ['lower', 'legs', 'full_body'] },
+  { id: 'plank_abs', name: 'Скручивания / Пресс', muscle: 'Пресс', baseSets: 3, reps: '12–15', compound: false, progressionType: 'isolation', equipment: 'bodyweight', tags: ['lower', 'legs', 'full_body'] },
 ];
 
 const byId = (id) => EXERCISE_CATALOG.find((e) => e.id === id);
+
+const normName = (s) => String(s || '').trim().toLowerCase();
+
+/** Найти упражнение каталога по id, имени или старому имени (alias). */
+export function findCatalogExercise(ex) {
+  if (!ex) return null;
+  const direct = ex.id ? byId(ex.id) : null;
+  if (direct) return direct;
+  const n = normName(ex.name);
+  if (!n) return null;
+  return (
+    EXERCISE_CATALOG.find(
+      (c) => normName(c.name) === n || (c.aliases || []).some((a) => normName(a) === n)
+    ) || null
+  );
+}
+
+/** Каноническое имя для сравнения истории (учитывает переименования). */
+export function canonicalExerciseName(ex) {
+  const cat = findCatalogExercise(ex);
+  return normName(cat ? cat.name : ex?.name);
+}
+
+/**
+ * Полные параметры упражнения: каталог + пользовательские правки программы
+ * (подходы, диапазон повторов). Сохранённые старые копии без equipment
+ * подтягивают его из каталога.
+ */
+export function resolveExerciseMeta(ex) {
+  const cat = findCatalogExercise(ex);
+  return {
+    ...(cat || {}),
+    ...(ex || {}),
+    name: ex?.name || cat?.name || 'Упражнение',
+    equipment: ex?.equipment || cat?.equipment || 'generic',
+    progressionType: cat?.progressionType || ex?.progressionType || 'generic',
+    compound: cat ? Boolean(cat.compound) : Boolean(ex?.compound),
+    reps: ex?.reps || cat?.reps || '8–12',
+    baseSets: Number(ex?.baseSets) || cat?.baseSets || 3,
+  };
+}
 
 export const WORKOUT_PRESETS = [
   {
@@ -197,71 +243,179 @@ export const WORKOUT_PRESETS = [
   },
 ];
 
-export function getTargetSets(exercise, weekNumber, prevSetsCount = null) {
-  const base = Number(prevSetsCount) || exercise.baseSets || 3;
-  if (weekNumber === 4) return Math.max(1, Math.round(base * 0.55));
-  if (weekNumber === 3) return base + 1;
+/* =========================================================================
+   Прогрессия
+   ========================================================================= */
+
+const DELOAD_WEEK = 4;
+
+/**
+ * Подходы по неделе мезоцикла. База — подходы из программы (baseSets),
+ * а НЕ прошлой тренировки: иначе после разгрузки объём «залипает» на 2 подходах.
+ *   неделя 1–2: база · неделя 3: +1 в базовых · неделя 4: ~55% (разгрузка)
+ */
+export function getTargetSets(exercise, weekNumber) {
+  const meta = resolveExerciseMeta(exercise);
+  const base = Math.max(1, Number(meta.baseSets) || 3);
+  if (weekNumber === DELOAD_WEEK) return Math.max(1, Math.round(base * 0.55));
+  if (weekNumber === 3 && meta.compound) return base + 1;
   return base;
 }
 
-function roundToStep(val, step = 2.5) {
-  return Math.round(val / step) * step;
+/** «6–8» → [6, 8]; «10» → [10, 10]; пусто → [8, 12] */
+export function parseRepRange(reps) {
+  const nums = (String(reps ?? '').match(/\d+/g) || []).map(Number).filter((n) => n > 0);
+  if (nums.length >= 2) return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
+  if (nums.length === 1) return [nums[0], nums[0]];
+  return [8, 12];
+}
+
+const round2 = (v) => Math.round(v * 100) / 100;
+const roundTo = (v, step) => round2(Math.round(v / step) * step);
+export const fmtKg = (v) => String(round2(Number(v) || 0)).replace('.', ',');
+
+/** Минимальный шаг веса для снаряда */
+export function weightStep(equipment, weightKg = 0) {
+  switch (equipment) {
+    case 'dumbbell':
+      return weightKg < 10 ? 1 : 2;
+    case 'plate':
+    case 'assisted':
+      return 5;
+    default:
+      return 2.5; // barbell, stack, bodyweight (отягощение), generic
+  }
+}
+
+/** Прибавка веса при выполнении верха диапазона (ACSM 2009: 2–10%). */
+function weightIncrement(meta, w, step) {
+  const pct =
+    meta.progressionType === 'lower_compound'
+      ? 0.05
+      : meta.progressionType === 'upper_compound'
+      ? 0.025
+      : 0;
+  return Math.max(step, roundTo(w * pct, step));
 }
 
 /**
- * Evidence-based progression calculator:
- * - lower_compound: +5% (min +2.5 kg) per week on weeks 2-3 (ACSM 2009)
- * - upper_compound: +2.5% (min +2.5 kg if >=30 kg, else +1-2 reps / +2 kg) (ACSM 2009)
- * - isolation: Double Progression (Plotkin et al. 2022) — hold weight, +1-2 reps; jump weight only on Week 3 or new cycle
+ * Сводка одной тренировки упражнения: рабочий (максимальный) вес и минимальные
+ * повторы среди подходов с этим весом — «все рабочие подходы сделаны на N».
+ * Для гравитрона «рабочий» — подход с наименьшей помощью.
  */
-export function getRecommendedProgression(prevWeight, exercise, weekNumber) {
-  const w = Number(prevWeight) || 0;
-  if (w <= 0) return { weightKg: null, hint: '' };
+export function summarizeSession(sets, equipment) {
+  const valid = (sets || [])
+    .map((s) => ({ weightKg: Number(s.weightKg) || 0, reps: Number(s.reps) || 0 }))
+    .filter((s) => s.reps > 0);
+  if (!valid.length) return null;
+  const weights = valid.map((s) => s.weightKg);
+  const top = equipment === 'assisted' ? Math.min(...weights) : Math.max(...weights);
+  const atTop = valid.filter((s) => s.weightKg === top);
+  return {
+    weightKg: top,
+    reps: Math.min(...atTop.map((s) => s.reps)),
+    setsCount: valid.length,
+  };
+}
 
-  const type =
-    exercise.progressionType || (exercise.compound ? 'upper_compound' : 'isolation');
+/**
+ * Рекомендация на следующую тренировку (двойная прогрессия по результату).
+ *
+ * sessions — прошлые тренировки этого упражнения, от новых к старым:
+ *   [{ date, weekNumber, sets: [{ weightKg, reps }] }]
+ *
+ * Правила:
+ * - Ориентир — последняя тренировка НЕ разгрузочной недели. Поэтому новый цикл
+ *   продолжает с уровня до разгрузки, а не с облегчённого веса.
+ * - Все рабочие подходы на верхе диапазона повторов → +вес (шаг снаряда / % для базы),
+ *   повторы с низа диапазона.
+ * - В диапазоне → тот же вес, +1 повтор.
+ * - Ниже диапазона → тот же вес (добрать); сильно ниже (на 3+) → −1 шаг.
+ * - Разгрузка → −10% веса (минимум 1 шаг), подходы ~вдвое меньше.
+ * - Гравитрон (assisted) — всё наоборот: прогресс = меньше помощи.
+ */
+export function getRecommendation({ exercise, sessions = [], weekNumber }) {
+  const meta = resolveExerciseMeta(exercise);
+  const [lo, hi] = parseRepRange(meta.reps);
+  const sets = getTargetSets(meta, weekNumber);
+  const assisted = meta.equipment === 'assisted';
+  const isDeload = weekNumber === DELOAD_WEEK;
 
-  if (weekNumber === 4) {
+  const ref = sessions.find((s) => s.weekNumber !== DELOAD_WEEK) || sessions[0];
+  const sum = ref ? summarizeSession(ref.sets, meta.equipment) : null;
+
+  if (!sum) {
     return {
-      weightKg: Math.max(2.5, roundToStep(w * 0.9, 2.5)),
-      hint: 'Deload -10% веса',
+      weightKg: null,
+      reps: lo,
+      sets,
+      repRange: [lo, hi],
+      trend: 'new',
+      hint: `Подберите вес на ${lo}–${hi} повт. с запасом 2–3 повтора`,
     };
   }
 
-  if (weekNumber === 1) {
-    // Starting a new cycle from previous cycle's Week 2/3 baseline
-    const bump = type === 'lower_compound' ? Math.max(2.5, roundToStep(w * 0.05, 2.5)) : 2.5;
-    return {
-      weightKg: type === 'isolation' && w < 20 ? w : roundToStep(w + bump, 2.5),
-      hint: type === 'isolation' && w < 20 ? 'Новый цикл · +1–2 повт.' : `Новый цикл · +${bump} кг`,
-    };
+  const w = sum.weightKg;
+  const r = sum.reps;
+  const step = weightStep(meta.equipment, w);
+  const base = { sets, repRange: [lo, hi], reference: { ...sum, date: ref.date } };
+
+  if (isDeload) {
+    if (assisted) {
+      return { ...base, weightKg: round2(w + step), reps: Math.min(r, hi), trend: 'deload', hint: `Разгрузка: помощь +${fmtKg(step)} кг, подходов меньше` };
+    }
+    if (w <= 0) {
+      return { ...base, weightKg: 0, reps: Math.max(lo, Math.min(r, hi) - 2), trend: 'deload', hint: 'Разгрузка: меньше подходов и повторов, без отказа' };
+    }
+    const drop = Math.max(step, roundTo(w * 0.1, step));
+    const next = w - drop > 0 ? round2(w - drop) : w;
+    return { ...base, weightKg: next, reps: Math.max(lo, Math.min(r, hi)), trend: 'deload', hint: `Разгрузка: −${fmtKg(w - next)} кг и меньше подходов` };
   }
 
-  if (type === 'lower_compound') {
-    const step = w >= 60 ? roundToStep(w * 0.05, 2.5) : 2.5;
-    const next = roundToStep(w + Math.max(2.5, step), 2.5);
-    return { weightKg: next, hint: `База низ (+${(next - w).toFixed(1).replace('.0', '')} кг)` };
-  }
-
-  if (type === 'upper_compound') {
-    if (w < 25) {
-      // Lighter dumbbell compounds: +1.25/2 kg or reps first
-      const next = weekNumber === 3 ? roundToStep(w + 2.5, 2.5) : w;
+  // Верх диапазона взят на всех рабочих подходах → усложняем
+  if (r >= hi) {
+    if (assisted) {
+      const next = Math.max(0, round2(w - step));
       return {
+        ...base,
         weightKg: next,
-        hint: next > w ? 'База верх (+2.5 кг)' : 'База верх (+1–2 повт.)',
+        reps: lo,
+        trend: 'up',
+        hint: next === 0 ? `${hi} повт. взято — пробуйте без помощи` : `${hi} повт. взято → помощь −${fmtKg(step)} кг`,
       };
     }
-    const next = roundToStep(w + 2.5, 2.5);
-    return { weightKg: next, hint: 'База верх (+2.5 кг)' };
+    const inc = weightIncrement(meta, w, step);
+    return {
+      ...base,
+      weightKg: round2(w + inc),
+      reps: lo,
+      trend: 'up',
+      hint: w <= 0 ? `${hi} повт. взято → добавьте отягощение ${fmtKg(inc)} кг` : `${hi} повт. взято → +${fmtKg(inc)} кг, начните с ${lo} повт.`,
+    };
   }
 
-  // Isolation: Double Progression (Plotkin et al., 2022)
-  if (weekNumber === 3 && w >= 20) {
-    const next = roundToStep(w + 2.5, 2.5);
-    return { weightKg: next, hint: 'Двойная прогрессия (+2.5 кг)' };
+  // В диапазоне → тот же вес, +1 повтор
+  if (r >= lo) {
+    const target = Math.min(hi, r + 1);
+    return { ...base, weightKg: w, reps: target, trend: 'reps', hint: `Тот же вес, цель ${target} повт. · на ${hi} — прибавка веса` };
   }
-  return { weightKg: w, hint: 'Двойная прогрессия (+1–2 повт.)' };
+
+  // Сильно ниже диапазона → облегчаем на шаг
+  if (r <= lo - 3) {
+    if (assisted) {
+      return { ...base, weightKg: round2(w + step), reps: lo, trend: 'down', hint: `Было ${r} из ${lo} повт. → помощь +${fmtKg(step)} кг` };
+    }
+    if (w > step) {
+      return { ...base, weightKg: round2(w - step), reps: lo, trend: 'down', hint: `Было ${r} из ${lo} повт. → вес −${fmtKg(step)} кг` };
+    }
+  }
+
+  return { ...base, weightKg: w, reps: lo, trend: 'hold', hint: `Тот же вес, добейте ${lo} повт. во всех подходах` };
+}
+
+/** Номер недели мезоцикла (1–4) для произвольной даты тренировки */
+export function getWeekNumberForDate(cycleStartDate, dateStr) {
+  return getMesocycleForWeek(cycleStartDate, getMondayStr(`${dateStr}T12:00:00`)).weekNumber;
 }
 
 export const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];

@@ -9,26 +9,32 @@ import {
   Mic,
   Pencil,
   Plus,
+  Repeat,
   Save,
   Sparkles,
   Square,
   Trash2,
+  TrendingDown,
   TrendingUp,
   Trophy,
   Weight,
   X,
 } from 'lucide-react';
 import {
-  EXERCISE_CATALOG,
   MESOCYCLE_WEEKS,
   WORKOUT_PRESETS,
   formatFullDateRu,
+  canonicalExerciseName,
+  findCatalogExercise,
+  fmtKg,
   formatWeekRange,
   getMesocycleForWeek,
   getMondayStr,
-  getRecommendedProgression,
-  getTargetSets,
+  getRecommendation,
   getWeekDays,
+  getWeekNumberForDate,
+  resolveExerciseMeta,
+  summarizeSession,
 } from '../data/workoutPresets';
 import {
   addCalendarWorkout,
@@ -59,6 +65,8 @@ function calcWorkoutVolume(exercises) {
   if (!Array.isArray(exercises)) return 0;
   let total = 0;
   for (const ex of exercises) {
+    // В гравитроне вес — это помощь, в тоннаж его не считаем
+    if (resolveExerciseMeta(ex).equipment === 'assisted') continue;
     for (const s of ex.sets || []) {
       total += (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
     }
@@ -131,46 +139,86 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     return calendarWorkouts.find((w) => w.date === dateStr && Array.isArray(w.exercises)) || null;
   }
 
-  // Последняя сессия упражнения ДО beforeDate
-  function getLastExerciseHistory(exerciseName, beforeDate) {
-    const target = String(exerciseName || '').trim().toLowerCase();
+  // Все прошлые тренировки упражнения ДО beforeDate, от новых к старым,
+  // с номером недели мезоцикла (нужен, чтобы пропускать разгрузку).
+  function getExerciseSessions(ex, beforeDate) {
+    const key = canonicalExerciseName(ex);
+    const sessions = [];
     const earlier = calendarWorkouts
       .filter((w) => w.date < beforeDate && Array.isArray(w.exercises))
       .sort((a, b) => (a.date < b.date ? 1 : -1));
-
     for (const w of earlier) {
-      const found = w.exercises.find((e) => e.name.trim().toLowerCase() === target);
-      if (found && found.sets?.length) {
-        const bestSet = found.sets.reduce(
-          (best, s) => ((Number(s.weightKg) || 0) >= (Number(best.weightKg) || 0) ? s : best),
-          found.sets[0]
-        );
-        if ((Number(bestSet.weightKg) || 0) > 0 || (Number(bestSet.reps) || 0) > 0) {
-          return {
-            date: w.date,
-            weightKg: Number(bestSet.weightKg) || 0,
-            reps: Number(bestSet.reps) || 0,
-            setsCount: found.sets.length,
-          };
-        }
+      const found = w.exercises.find((e) => canonicalExerciseName(e) === key);
+      if (found?.sets?.length) {
+        sessions.push({
+          date: w.date,
+          weekNumber: getWeekNumberForDate(profile.cycleStartDate, w.date),
+          sets: found.sets,
+        });
       }
+    }
+    return sessions;
+  }
+
+  // Последняя фактическая тренировка упражнения (для «Прошлый раз»)
+  function getLastExerciseHistory(ex, beforeDate) {
+    const meta = resolveExerciseMeta(ex);
+    for (const s of getExerciseSessions(ex, beforeDate)) {
+      const sum = summarizeSession(s.sets, meta.equipment);
+      if (sum) return { ...sum, date: s.date, weekNumber: s.weekNumber };
     }
     return null;
   }
 
-  function getPreviousMaxWeight(exerciseName, beforeDate) {
-    const target = String(exerciseName || '').trim().toLowerCase();
-    let maxW = 0;
-    for (const w of calendarWorkouts) {
-      if (w.date >= beforeDate || !Array.isArray(w.exercises)) continue;
-      for (const ex of w.exercises) {
-        if (ex.name.trim().toLowerCase() !== target) continue;
-        for (const s of ex.sets || []) {
-          if ((Number(s.weightKg) || 0) > maxW) maxW = Number(s.weightKg);
-        }
+  // Лучший прошлый результат для отметки рекорда (у гравитрона лучше — меньше помощь)
+  function getPreviousBest(ex, beforeDate) {
+    const assisted = resolveExerciseMeta(ex).equipment === 'assisted';
+    let best = null;
+    for (const s of getExerciseSessions(ex, beforeDate)) {
+      for (const set of s.sets || []) {
+        if (!(Number(set.reps) > 0)) continue;
+        const w = Number(set.weightKg) || 0;
+        if (best === null || (assisted ? w < best : w > best)) best = w;
       }
     }
-    return maxW;
+    return best;
+  }
+
+  function isPersonalRecord(ex, dateStr) {
+    const assisted = resolveExerciseMeta(ex).equipment === 'assisted';
+    const prev = getPreviousBest(ex, dateStr);
+    const done = (ex.sets || []).filter((s) => Number(s.reps) > 0).map((s) => Number(s.weightKg) || 0);
+    if (prev === null || done.length === 0) return false;
+    return assisted ? Math.min(...done) < prev : Math.max(...done) > prev && Math.max(...done) > 0;
+  }
+
+  function getRecommendationFor(ex, dateStr) {
+    return getRecommendation({
+      exercise: ex,
+      sessions: getExerciseSessions(ex, dateStr),
+      weekNumber: currentWeek,
+    });
+  }
+
+  // Новое упражнение в черновике: вес, повторы и число подходов — из рекомендации
+  function buildDraftExercise(source) {
+    const meta = resolveExerciseMeta(source);
+    const rec = getRecommendationFor(meta, selectedDate);
+    const weight = rec.weightKg != null ? String(rec.weightKg) : '';
+    return {
+      id: source.id || `ex_${Date.now()}`,
+      name: meta.name,
+      muscle: meta.muscle || '',
+      progressionType: meta.progressionType,
+      equipment: meta.equipment,
+      compound: meta.compound,
+      reps: meta.reps,
+      baseSets: meta.baseSets,
+      sets: Array.from({ length: Math.max(1, rec.sets) }, () => ({
+        weightKg: weight,
+        reps: String(rec.reps),
+      })),
+    };
   }
 
   const savedWorkout = getSavedForDate(selectedDate);
@@ -217,28 +265,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }
 
   function addExerciseToDraft(exCatalog) {
-    const hist = getLastExerciseHistory(exCatalog.name, selectedDate);
-    const prog = getRecommendedProgression(hist?.weightKg, exCatalog, currentWeek);
-    const defaultWeight = prog.weightKg ? String(prog.weightKg) : hist?.weightKg ? String(hist.weightKg) : '';
-    const defaultReps = hist?.reps ? String(hist.reps) : '10';
-    const targetSetsCount = getTargetSets(exCatalog, currentWeek, hist?.setsCount);
-
-    const sets = Array.from({ length: Math.max(1, targetSetsCount) }, () => ({
-      weightKg: defaultWeight,
-      reps: defaultReps,
-    }));
-
-    setDraftExercises((prev) => [
-      ...prev,
-      {
-        id: exCatalog.id || `ex_${Date.now()}`,
-        name: exCatalog.name,
-        muscle: exCatalog.muscle || '',
-        progressionType: exCatalog.progressionType || 'upper_compound',
-        compound: Boolean(exCatalog.compound),
-        sets,
-      },
-    ]);
+    setDraftExercises((prev) => [...prev, buildDraftExercise(exCatalog)]);
     setIsEditing(true);
     setShowPicker(false);
   }
@@ -246,22 +273,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   function handleLoadGhostPlan() {
     if (!ghostDay) return;
     haptic.tap();
-    const loaded = ghostDay.exercises.map((ex) => {
-      const hist = getLastExerciseHistory(ex.name, selectedDate);
-      const prog = getRecommendedProgression(hist?.weightKg, ex, currentWeek);
-      const w = prog.weightKg ? String(prog.weightKg) : hist?.weightKg ? String(hist.weightKg) : '';
-      const r = hist?.reps ? String(hist.reps) : '10';
-      const count = getTargetSets(ex, currentWeek, hist?.setsCount);
-      return {
-        id: ex.id,
-        name: ex.name,
-        muscle: ex.muscle || '',
-        progressionType: ex.progressionType || 'upper_compound',
-        compound: Boolean(ex.compound),
-        sets: Array.from({ length: Math.max(1, count) }, () => ({ weightKg: w, reps: r })),
-      };
-    });
-    setDraftExercises(loaded);
+    setDraftExercises(ghostDay.exercises.map(buildDraftExercise));
     setIsEditing(true);
   }
 
@@ -372,14 +384,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
   function applyAiParsedExercises(res) {
     const parsed = (res?.exercises || []).map((item, idx) => {
-      const cat = EXERCISE_CATALOG.find(
-        (c) => c.name.toLowerCase() === String(item.name || '').toLowerCase()
-      );
+      const cat = findCatalogExercise({ name: item.name });
       return {
         id: cat?.id || `ai_${Date.now()}_${idx}`,
-        name: item.name || 'Упражнение',
+        name: cat?.name || item.name || 'Упражнение',
         muscle: cat?.muscle || '',
-        progressionType: cat?.progressionType || 'upper_compound',
+        progressionType: cat?.progressionType || 'generic',
+        equipment: cat?.equipment || 'generic',
         sets: (item.sets || [{ weightKg: 0, reps: 10 }]).map((s) => ({
           weightKg: String(s.weightKg || ''),
           reps: String(s.reps || 10),
@@ -460,7 +471,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         <ExercisePickerModal
           onSelect={addExerciseToDraft}
           onClose={() => setShowPicker(false)}
-          getLastWeight={(name) => getLastExerciseHistory(name, selectedDate)}
+          getLastWeight={(ex) => getLastExerciseHistory(ex, selectedDate)}
         />
       )}
 
@@ -626,9 +637,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           /* --- Просмотр сохранённой тренировки --- */
           <div>
             {savedWorkout.exercises.map((ex, idx) => {
-              const prevMax = getPreviousMaxWeight(ex.name, selectedDate);
-              const curMax = Math.max(...(ex.sets || []).map((s) => Number(s.weightKg) || 0), 0);
-              const isPR = curMax > 0 && prevMax > 0 && curMax > prevMax;
+              const isPR = isPersonalRecord(ex, selectedDate);
 
               return (
                 <div key={`${ex.id}-${idx}`} className="tile">
@@ -700,9 +709,12 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             )}
 
             {draftExercises.map((ex, exIdx) => {
-              const prevHist = getLastExerciseHistory(ex.name, selectedDate);
-              const prog = getRecommendedProgression(prevHist?.weightKg, ex, currentWeek);
-              const recSets = getTargetSets(ex, currentWeek, prevHist?.setsCount);
+              const prevHist = getLastExerciseHistory(ex, selectedDate);
+              const rec = getRecommendationFor(ex, selectedDate);
+              const refDiffers =
+                rec.reference && prevHist && rec.reference.date !== prevHist.date;
+              const TrendIcon =
+                rec.trend === 'up' ? TrendingUp : rec.trend === 'down' || rec.trend === 'deload' ? TrendingDown : Repeat;
 
               return (
                 <div key={`${ex.id}-${exIdx}`} className="tile stack-sm" style={{ marginTop: 0 }}>
@@ -718,24 +730,36 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                     </button>
                   </div>
 
-                  {prevHist && (
-                    <div className="hint-box">
-                      <span className="muted">Прошлый раз: </span>
-                      <strong className="num">
-                        {prevHist.weightKg} кг × {prevHist.reps}
-                      </strong>{' '}
-                      <span className="muted">({prevHist.setsCount} подх.)</span>
-                      {prog.weightKg ? (
-                        <div className="row-start" style={{ gap: 4, marginTop: 2 }}>
-                          <TrendingUp size={14} className="text-accent" />
-                          <span>
-                            Цель: <strong className="num">{prog.weightKg} кг · {recSets} подх.</strong>{' '}
-                            <span className="muted">{prog.hint}</span>
-                          </span>
-                        </div>
-                      ) : null}
+                  <div className="hint-box">
+                    {prevHist && (
+                      <div>
+                        <span className="muted">Прошлый раз: </span>
+                        <strong className="num">
+                          {fmtKg(prevHist.weightKg)} кг × {prevHist.reps}
+                        </strong>{' '}
+                        <span className="muted">({prevHist.setsCount} подх.)</span>
+                      </div>
+                    )}
+                    {refDiffers && (
+                      <div className="muted text-xs">
+                        Ориентир — до разгрузки: {fmtKg(rec.reference.weightKg)} кг × {rec.reference.reps}
+                      </div>
+                    )}
+                    <div className="row-start" style={{ gap: 4, marginTop: prevHist ? 2 : 0, alignItems: 'flex-start' }}>
+                      <TrendIcon size={14} className="text-accent" style={{ flexShrink: 0, marginTop: 3 }} />
+                      <span>
+                        {rec.weightKg != null && (
+                          <>
+                            Цель:{' '}
+                            <strong className="num">
+                              {fmtKg(rec.weightKg)} кг × {rec.reps} · {rec.sets} подх.
+                            </strong>{' '}
+                          </>
+                        )}
+                        <span className="muted">{rec.hint}</span>
+                      </span>
                     </div>
-                  )}
+                  </div>
 
                   {ex.sets.map((s, sIdx) => (
                     <div key={sIdx} className="set-row">

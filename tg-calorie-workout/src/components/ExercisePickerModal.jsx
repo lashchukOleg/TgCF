@@ -29,9 +29,10 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
       id: `custom_${Date.now()}`,
       name: customName.trim(),
       muscle: muscle === 'Все' ? 'Другое' : muscle,
-      progressionType: 'upper_compound',
+      progressionType: 'generic',
+      equipment: 'generic',
       baseSets: 3,
-      reps: '10',
+      reps: '8–12',
     });
   }
 
@@ -98,7 +99,7 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
             </EmptyState>
           ) : (
             filtered.map((ex) => {
-              const prev = getLastWeight ? getLastWeight(ex.name) : null;
+              const prev = getLastWeight ? getLastWeight(ex) : null;
               return (
                 <button
                   key={ex.id}
