@@ -1,8 +1,9 @@
 import { localDateStr } from './date';
+import { MODEL_CACHE_KEY, generateJson } from './gemini';
+import { buildAiRequest, sanitizeAiResult } from './aiPrompts';
 
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
-const LOCAL_GEMINI_MODEL_KEY = 'fitmini_gemini_model';
 
 function getTgWebApp() {
   return typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
@@ -43,7 +44,7 @@ export function getLocalGeminiKey() {
 export function setLocalGeminiKey(key) {
   if (!key) localStorage.removeItem(LOCAL_API_KEY);
   else localStorage.setItem(LOCAL_API_KEY, key.trim());
-  localStorage.removeItem(LOCAL_GEMINI_MODEL_KEY);
+  localStorage.removeItem(MODEL_CACHE_KEY);
 }
 
 function cloudGet(key) {
@@ -207,71 +208,11 @@ export async function saveCustomFood(food) {
   cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
-async function discoverFlashModels(apiKey) {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
-  );
-  if (!res.ok) return [];
-  const data = await res.json();
-  const models = (data.models || []).filter(
-    (m) =>
-      Array.isArray(m.supportedGenerationMethods) &&
-      m.supportedGenerationMethods.includes('generateContent') &&
-      m.name?.includes('gemini') &&
-      m.name?.includes('flash') &&
-      !m.name?.includes('tts')
-  );
-  const nonLite = models.filter((m) => !m.name.includes('lite'));
-  const lite = models.filter((m) => m.name.includes('lite'));
-  return [...nonLite, ...lite].map((m) => m.name.replace(/^models\//, ''));
-}
-
-async function postGeminiGenerate(apiKey, modelName, parts, systemInstruction) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
-    }),
-  });
-}
-
-async function callDirectGemini(parts, systemInstruction) {
-  const apiKey = getLocalGeminiKey();
-  if (!apiKey) {
-    throw new Error(
-      'Укажите Gemini API ключ в настройках (иконка шестерёнки) — он сохранится локально.'
-    );
-  }
-
-  const cached = localStorage.getItem(LOCAL_GEMINI_MODEL_KEY);
-  let candidates = cached ? [cached] : ['gemini-2.5-flash'];
-  let res = await postGeminiGenerate(apiKey, candidates[0], parts, systemInstruction);
-
-  if (res.status === 404 || res.status === 503 || res.status === 429) {
-    const discovered = await discoverFlashModels(apiKey);
-    const fallbacks = discovered.filter((m) => m !== candidates[0]);
-    for (const nextModel of fallbacks.slice(0, 3)) {
-      res = await postGeminiGenerate(apiKey, nextModel, parts, systemInstruction);
-      if (res.ok) {
-        localStorage.setItem(LOCAL_GEMINI_MODEL_KEY, nextModel);
-        break;
-      }
-    }
-  }
-
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Gemini API (${res.status}): ${errBody.slice(0, 120)}`);
-  }
-
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error('Пустой ответ от Gemini');
-  return JSON.parse(text);
+function callDirectGemini(task, payload) {
+  return generateJson({
+    apiKey: getLocalGeminiKey(),
+    ...buildAiRequest(task, payload),
+  }).then((res) => sanitizeAiResult(task, res));
 }
 
 // Эндпоинты, которым важен «сегодняшний» день: передаём локальную дату клиента,
@@ -392,52 +333,9 @@ async function handleClientFallback(endpoint, payload) {
       return payload;
     }
     case 'analyzeFoodPhoto':
-      return callDirectGemini(
-        [
-          { inlineData: { mimeType: payload.mimeType || 'image/jpeg', data: payload.imageBase64 } },
-          {
-            text:
-              'Проанализируй блюдо на фото для трекера калорий. ' +
-              'Верни JSON: { "items": [ { "name": "Название", "grams": 150, "calories": 250, "protein": 15, "fat": 8, "carbs": 25 } ], "note": "пояснение" }',
-          },
-        ],
-        'Ты нутрициолог. Отвечай строго валидным JSON на русском языке.'
-      );
-    case 'parseVoiceFood': {
-      const parts = [];
-      if (payload.audioBase64) {
-        parts.push({
-          inlineData: { mimeType: payload.mimeType || 'audio/webm', data: payload.audioBase64 },
-        });
-      }
-      parts.push({
-        text:
-          (payload.transcript ? `Текст: "${payload.transcript}". ` : 'Распознай речь из аудио. ') +
-          'Разбери продукты/ингредиенты блюда в JSON: { "transcript": "текст", "items": [ { "name": "Продукт", "grams": 100, "calories": 150, "protein": 10, "fat": 5, "carbs": 15 } ] }',
-      });
-      return callDirectGemini(
-        parts,
-        'Ты нутрициолог. Отвечай строго валидным JSON на русском языке.'
-      );
-    }
-    case 'parseVoiceWorkout': {
-      const parts = [];
-      if (payload.audioBase64) {
-        parts.push({
-          inlineData: { mimeType: payload.mimeType || 'audio/webm', data: payload.audioBase64 },
-        });
-      }
-      parts.push({
-        text:
-          (payload.transcript ? `Текст: "${payload.transcript}". ` : 'Распознай речь из аудио. ') +
-          'Разбери тренировку пользователя: упражнения, подходы, вес в кг и повторения. ' +
-          'Верни JSON: { "exercises": [ { "name": "Жим гантелей лёжа", "sets": [ { "weightKg": 20, "reps": 10 } ] } ], "notes": "" }.',
-      });
-      return callDirectGemini(
-        parts,
-        'Ты фитнес-тренер. Отвечай строго валидным JSON на русском языке.'
-      );
-    }
+    case 'parseVoiceFood':
+    case 'parseVoiceWorkout':
+      return callDirectGemini(endpoint, payload);
     default:
       throw new Error(`Unknown endpoint: ${endpoint}`);
   }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dumbbell, Settings, Utensils } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Dumbbell, Settings, Utensils, Wifi } from 'lucide-react';
 import NutritionTab from './components/NutritionTab';
 import WorkoutTab from './components/WorkoutTab';
 import WorkoutSettingsSection from './components/WorkoutSettingsSection';
@@ -8,9 +8,11 @@ import {
   callServerless,
   getLocalGeminiKey,
   initTelegramUi,
+  isTelegramServerless,
   setLocalGeminiKey,
 } from './lib/tgBridge';
 import { localDateStr } from './lib/date';
+import { testGeminiConnection } from './lib/gemini';
 import { GOAL_MODES, applyCaloriesInput, switchGoalMode } from './lib/nutrition';
 import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
@@ -71,6 +73,7 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState('nutrition');
   const [savingSettings, setSavingSettings] = useState(false);
   const [geminiKey, setGeminiKey] = useState(() => getLocalGeminiKey());
+  const [connTest, setConnTest] = useState(null); // null | 'running' | { ok, steps }
   const [goalDraft, setGoalDraft] = useState({
     dailyCalorieGoal: 2200,
     proteinGoal: 138,
@@ -172,6 +175,18 @@ export default function App() {
 
   function handleCaloriesChange(val) {
     setGoalDraft(applyCaloriesInput(goalDraft, val));
+  }
+
+  async function handleTestConnection() {
+    setConnTest('running');
+    const result = await testGeminiConnection(geminiKey.trim());
+    if (result.ok) {
+      setLocalGeminiKey(geminiKey); // рабочий ключ сразу сохраняем
+      haptic.success();
+    } else {
+      haptic.error();
+    }
+    setConnTest(result);
   }
 
   async function handleSaveSettings(e) {
@@ -290,9 +305,44 @@ export default function App() {
                     placeholder="AIza..."
                     autoComplete="off"
                     value={geminiKey}
-                    onChange={(e) => setGeminiKey(e.target.value)}
+                    onChange={(e) => {
+                      setGeminiKey(e.target.value);
+                      setConnTest(null);
+                    }}
                   />
                 </Field>
+
+                <div className="tile stack-sm">
+                  <div className="row">
+                    <span className="muted text-xs">
+                      {isTelegramServerless()
+                        ? 'Запросы идут через сервер Telegram'
+                        : 'Запросы идут напрямую с телефона в Google'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={connTest === 'running' || !geminiKey.trim()}
+                      onClick={handleTestConnection}
+                    >
+                      {connTest === 'running' ? <Spinner /> : <Wifi size={15} />} Проверить
+                    </button>
+                  </div>
+                  {connTest && connTest !== 'running' && (
+                    <div className="stack-sm">
+                      {connTest.steps.map((s, i) => (
+                        <div key={i} className={`row-start text-sm ${s.ok ? '' : 'text-danger'}`} style={{ alignItems: 'flex-start' }}>
+                          {s.ok ? (
+                            <CheckCircle2 size={16} className="text-success" style={{ flexShrink: 0, marginTop: 2 }} />
+                          ) : (
+                            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                          )}
+                          <span>{s.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 <button className="btn btn-block" type="submit" disabled={savingSettings}>
                   {savingSettings ? <Spinner /> : null}

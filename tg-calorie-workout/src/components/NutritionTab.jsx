@@ -29,7 +29,9 @@ import {
   rescaleFoodLog,
   sumTotals,
 } from '../lib/nutrition';
+import { MAX_RECORDING_MS, blobToBase64, prepareImageForAi, recorderOptions } from '../lib/media';
 import { haptic } from '../lib/tgUi';
+import { useElapsedSeconds } from '../lib/useElapsed';
 import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
 import { EmptyState, GramsControl, MacroSummary, Sheet, Spinner } from './ui';
@@ -59,18 +61,6 @@ function getMacroStyle(current, goal) {
         }
       : undefined,
   };
-}
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      resolve(res.split(',')[1] || '');
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 }
 
 function DayNav({ date, loading, onChange }) {
@@ -179,6 +169,11 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   const [voiceLoading, setVoiceLoading] = useState(false);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const recordLimitRef = useRef(null);
+  const aiSeconds = useElapsedSeconds(photoLoading || voiceLoading);
+  const recSeconds = useElapsedSeconds(recording);
+
+  useEffect(() => () => clearTimeout(recordLimitRef.current), []);
 
   // Подтверждения
   const [aiConfirm, setAiConfirm] = useState(null); // { source, items, note }
@@ -307,10 +302,11 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     setMode(null);
     setPhotoLoading(true);
     try {
-      const imageBase64 = await fileToBase64(file);
+      // Уменьшаем фото до ~1024 px: вместо 3–8 МБ уходит ~150 КБ
+      const image = await prepareImageForAi(file);
       const res = await callServerless('analyzeFoodPhoto', {
-        imageBase64,
-        mimeType: file.type || 'image/jpeg',
+        imageBase64: image.base64,
+        mimeType: image.mimeType,
       });
       if (!res?.items?.length) {
         toast.error('Не удалось распознать блюда на фото');
@@ -328,6 +324,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
   async function handleDirectVoiceToggle() {
     if (recording) {
       haptic.tap();
+      clearTimeout(recordLimitRef.current);
       mediaRecorderRef.current?.stop();
       setRecording(false);
       return;
@@ -336,17 +333,28 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     setMode(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      let recorder;
+      try {
+        recorder = new MediaRecorder(stream, recorderOptions());
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
       audioChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        clearTimeout(recordLimitRef.current);
+        setRecording(false);
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 1000) {
+          toast.error('Запись получилась пустой — держите кнопку дольше и говорите ближе к микрофону');
+          return;
+        }
         setVoiceLoading(true);
         try {
-          const audioBase64 = await fileToBase64(blob);
+          const audioBase64 = await blobToBase64(blob);
           const res = await callServerless('parseVoiceFood', {
             audioBase64,
             mimeType: blob.type || 'audio/webm',
@@ -371,6 +379,10 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       recorder.start();
       haptic.tap();
       setRecording(true);
+      // Защита от забытой записи: через минуту останавливаем сами
+      recordLimitRef.current = setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, MAX_RECORDING_MS);
     } catch {
       toast.error('Доступ к микрофону запрещён или недоступен');
     }
@@ -542,7 +554,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           }}
         >
           <span className="quick-btn-icon">{photoLoading ? <Spinner /> : <Camera size={19} />}</span>
-          <span>{photoLoading ? 'Анализ…' : 'Фото'}</span>
+          <span className="num">{photoLoading ? `Анализ ${aiSeconds} с` : 'Фото'}</span>
         </button>
         <button
           type="button"
@@ -553,7 +565,9 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           <span className="quick-btn-icon">
             {voiceLoading ? <Spinner /> : recording ? <Square size={16} fill="currentColor" /> : <Mic size={19} />}
           </span>
-          <span>{recording ? 'Стоп' : voiceLoading ? 'Анализ…' : 'Голос'}</span>
+          <span className="num">
+            {recording ? `Стоп · ${recSeconds} с` : voiceLoading ? `Анализ ${aiSeconds} с` : 'Голос'}
+          </span>
         </button>
       </div>
 

@@ -44,22 +44,12 @@ import {
   getCustomPrograms,
 } from '../lib/tgBridge';
 import { localDateStr } from '../lib/date';
+import { MAX_RECORDING_MS, blobToBase64, recorderOptions } from '../lib/media';
+import { useElapsedSeconds } from '../lib/useElapsed';
 import { confirmAction, haptic } from '../lib/tgUi';
 import { toast } from '../lib/toast';
 import ExercisePickerModal from './ExercisePickerModal';
 import { EmptyState, Spinner } from './ui';
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      resolve(res.split(',')[1] || '');
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 function calcWorkoutVolume(exercises) {
   if (!Array.isArray(exercises)) return 0;
@@ -102,6 +92,10 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   const [quickText, setQuickText] = useState('');
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const recordLimitRef = useRef(null);
+  const aiSeconds = useElapsedSeconds(aiLoading);
+
+  useEffect(() => () => clearTimeout(recordLimitRef.current), []);
 
   useEffect(() => {
     if (!profile.cycleStartDate) {
@@ -410,23 +404,35 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   async function handleVoiceToggle() {
     if (recording) {
       haptic.tap();
+      clearTimeout(recordLimitRef.current);
       mediaRecorderRef.current?.stop();
       setRecording(false);
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      let recorder;
+      try {
+        recorder = new MediaRecorder(stream, recorderOptions());
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
       audioChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        clearTimeout(recordLimitRef.current);
+        setRecording(false);
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 1000) {
+          toast.error('Запись получилась пустой — говорите ближе к микрофону');
+          return;
+        }
         setAiLoading(true);
         try {
-          const audioBase64 = await fileToBase64(blob);
+          const audioBase64 = await blobToBase64(blob);
           const res = await callServerless('parseVoiceWorkout', {
             audioBase64,
             mimeType: blob.type || 'audio/webm',
@@ -442,6 +448,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       recorder.start();
       haptic.tap();
       setRecording(true);
+      recordLimitRef.current = setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, MAX_RECORDING_MS);
     } catch {
       toast.error('Доступ к микрофону запрещён или недоступен');
     }
@@ -578,7 +587,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           onClick={handleVoiceToggle}
         >
           {aiLoading ? <Spinner /> : recording ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
-          <span>{recording ? 'Остановить запись' : aiLoading ? 'Разбираем…' : 'Записать голосом'}</span>
+          <span>{recording ? 'Остановить запись' : aiLoading ? `Разбираем… ${aiSeconds} с` : 'Записать голосом'}</span>
         </button>
         <button
           type="button"
