@@ -7,6 +7,7 @@ export const MODEL_CACHE_KEY = 'fitmini_gemini_model';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 export const GENERATE_TIMEOUT_MS = 45000;
 const LIST_TIMEOUT_MS = 10000;
+const TEST_TIMEOUT_MS = 15000;
 
 export class GeminiError extends Error {
   constructor(message, { status = 0, kind = 'unknown', retryWithOtherModel = false } = {}) {
@@ -25,7 +26,7 @@ export function explainGeminiError(status, bodyText = '') {
 
   if (has(/location is not supported/i)) {
     return new GeminiError(
-      'Gemini недоступен из вашего региона (Google блокирует запросы из России). Включите VPN на телефоне и повторите.',
+      'Gemini недоступен из вашего региона — Google ограничивает доступ к API. Включите VPN на телефоне и повторите.',
       { status, kind: 'location' }
     );
   }
@@ -75,12 +76,12 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new GeminiError(
-        `Gemini не ответил за ${Math.round(timeoutMs / 1000)} с. Проверьте интернет; из России нужен VPN.`,
+        `Gemini не ответил за ${Math.round(timeoutMs / 1000)} с. Проверьте интернет и повторите.`,
         { kind: 'timeout' }
       );
     }
     throw new GeminiError(
-      'Нет соединения с серверами Google. Проверьте интернет; из России Gemini работает только через VPN.',
+      'Нет соединения с серверами Google. Проверьте интернет и повторите.',
       { kind: 'network' }
     );
   } finally {
@@ -152,7 +153,7 @@ export function buildRequestBody({ model, parts, systemInstruction, schema }) {
   };
 }
 
-async function generateOnce(apiKey, model, request) {
+async function generateOnce(apiKey, model, request, timeoutMs = GENERATE_TIMEOUT_MS) {
   const url = `${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const send = () =>
     fetchWithTimeout(
@@ -162,7 +163,7 @@ async function generateOnce(apiKey, model, request) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(buildRequestBody({ model, ...request })),
       },
-      GENERATE_TIMEOUT_MS
+      timeoutMs
     );
 
   let res = await send();
@@ -194,38 +195,74 @@ async function generateOnce(apiKey, model, request) {
   }
 }
 
+/** В запросе есть фото или аудио — такие данные при зависании повторно не пересылаем */
+function hasMedia(parts) {
+  return (parts || []).some((p) => p?.inlineData);
+}
+
+/** Зависшая модель: для лёгких текстовых запросов пробуем другую, тяжёлые фото/аудио не дублируем */
+function canTryOtherModel(err, parts) {
+  if (!(err instanceof GeminiError)) return false;
+  if (err.retryWithOtherModel) return true;
+  return err.kind === 'timeout' && !hasMedia(parts);
+}
+
+/**
+ * Модель для первого запроса: запомненная рабочая, иначе лучшая из списка доступных ключу
+ * (список приходит за доли секунды), и только если список не получен — DEFAULT_MODEL.
+ */
+async function pickFirstModel(apiKey, storage) {
+  const cached = storage?.getItem(MODEL_CACHE_KEY);
+  if (cached) return { first: cached, cached: true, models: null };
+  try {
+    const models = await listFlashModels(apiKey);
+    return { first: models[0] || DEFAULT_MODEL, cached: false, models };
+  } catch (err) {
+    // Ошибки ключа и региона понятнее показать сразу; при прочих — пробуем модель по умолчанию
+    if (err instanceof GeminiError && (err.kind === 'key' || err.kind === 'location')) throw err;
+    return { first: DEFAULT_MODEL, cached: false, models: null };
+  }
+}
+
 /**
  * Запрос к Gemini с автоподбором модели.
  * Тяжёлые данные (фото/аудио) не пересылаются повторно при таймауте, ошибке ключа или региона.
  */
-export async function generateJson({ apiKey, parts, systemInstruction, schema, storage = globalThis.localStorage }) {
+export async function generateJson({
+  apiKey,
+  parts,
+  systemInstruction,
+  schema,
+  storage = globalThis.localStorage,
+  timeoutMs = GENERATE_TIMEOUT_MS,
+  maxModels = 3,
+}) {
   if (!apiKey) {
     throw new GeminiError('Укажите Gemini API ключ в настройках (шестерёнка) — он сохранится на этом устройстве.', {
       kind: 'key',
     });
   }
   const request = { parts, systemInstruction, schema };
-  const cached = storage?.getItem(MODEL_CACHE_KEY);
-  const first = cached || DEFAULT_MODEL;
+  const { first, cached, models } = await pickFirstModel(apiKey, storage);
 
   try {
-    const result = await generateOnce(apiKey, first, request);
+    const result = await generateOnce(apiKey, first, request, timeoutMs);
     if (!cached) storage?.setItem(MODEL_CACHE_KEY, first);
     return result;
   } catch (err) {
-    if (!(err instanceof GeminiError) || !err.retryWithOtherModel) throw err;
+    if (!canTryOtherModel(err, parts)) throw err;
     storage?.removeItem(MODEL_CACHE_KEY);
 
     let lastErr = err;
-    const others = (await listFlashModels(apiKey)).filter((m) => m !== first).slice(0, 2);
+    const others = (models || (await listFlashModels(apiKey))).filter((m) => m !== first).slice(0, maxModels - 1);
     for (const model of others) {
       try {
-        const result = await generateOnce(apiKey, model, request);
+        const result = await generateOnce(apiKey, model, request, timeoutMs);
         storage?.setItem(MODEL_CACHE_KEY, model);
         return result;
       } catch (e) {
         lastErr = e;
-        if (!(e instanceof GeminiError) || !e.retryWithOtherModel) throw e;
+        if (!canTryOtherModel(e, parts)) throw e;
       }
     }
     throw lastErr;
@@ -250,6 +287,9 @@ export async function testGeminiConnection(apiKey, storage = globalThis.localSto
     const res = await generateJson({
       apiKey,
       storage,
+      // Короткий запрос: если модель молчит 15 с, она зависла — переходим к следующей
+      timeoutMs: TEST_TIMEOUT_MS,
+      maxModels: 4,
       systemInstruction: 'Отвечай строго JSON.',
       parts: [{ text: 'Сколько ккал в 100 г варёной гречки? Ответь числом в поле kcal.' }],
       schema: { type: 'OBJECT', properties: { kcal: { type: 'NUMBER' } }, required: ['kcal'] },

@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe('понятные ошибки Gemini', () => {
-  it('регион (Россия)', () => {
+  it('регион не поддерживается', () => {
     const e = explainGeminiError(400, LOCATION_BODY);
     expect(e.kind).toBe('location');
     expect(e.message).toMatch(/VPN/);
@@ -80,13 +80,30 @@ describe('тело запроса', () => {
 });
 
 describe('generateJson', () => {
-  it('успех: результат разобран, модель запомнена', async () => {
-    const fetch = vi.fn().mockResolvedValue(answer({ items: [] }));
+  it('успех: без запомненной модели берёт лучшую из списка ключа и запоминает её', async () => {
+    const fetch = vi.fn(async (url) =>
+      url.includes('/models?') ? modelsList('gemini-2.5-flash', 'gemini-3.0-flash') : answer({ items: [] })
+    );
     vi.stubGlobal('fetch', fetch);
     const storage = memoryStorage();
     expect(await generateJson({ ...req, storage })).toEqual({ items: [] });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain('gemini-3.0-flash:');
+    expect(storage.getItem(MODEL_CACHE_KEY)).toBe('gemini-3.0-flash');
+  });
+
+  it('запомненная модель: список не запрашивается', async () => {
+    const fetch = vi.fn().mockResolvedValue(answer({ ok: 1 }));
+    vi.stubGlobal('fetch', fetch);
+    await generateJson({ ...req, storage: memoryStorage({ [MODEL_CACHE_KEY]: 'gemini-2.5-flash' }) });
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(storage.getItem(MODEL_CACHE_KEY)).toBe('gemini-2.5-flash');
+  });
+
+  it('список моделей недоступен (не ключ и не регион) → модель по умолчанию', async () => {
+    const fetch = vi.fn(async (url) => (url.includes('/models?') ? jsonResponse(500, 'oops') : answer({ ok: 1 })));
+    vi.stubGlobal('fetch', fetch);
+    expect(await generateJson({ ...req, storage: memoryStorage() })).toEqual({ ok: 1 });
+    expect(fetch.mock.calls[1][0]).toContain('gemini-2.5-flash:');
   });
 
   it('модель устарела (404) → берёт следующую из списка и запоминает её', async () => {
@@ -96,7 +113,7 @@ describe('generateJson', () => {
       return answer({ ok: 1 });
     });
     vi.stubGlobal('fetch', fetch);
-    const storage = memoryStorage();
+    const storage = memoryStorage({ [MODEL_CACHE_KEY]: 'gemini-2.5-flash' });
     expect(await generateJson({ ...req, storage })).toEqual({ ok: 1 });
     expect(storage.getItem(MODEL_CACHE_KEY)).toBe('gemini-3.0-flash');
   });
@@ -122,23 +139,43 @@ describe('generateJson', () => {
     expect(bodies[1].generationConfig.thinkingConfig).toBeUndefined();
   });
 
-  it('нет ответа 45 с → таймаут с понятным текстом, без повторов', async () => {
-    vi.useFakeTimers();
-    const fetch = vi.fn(
+  const hang = () =>
+    vi.fn(
       (url, { signal }) =>
         new Promise((_, reject) =>
           signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
         )
     );
+
+  it('фото/аудио: нет ответа 45 с → таймаут с понятным текстом, без повторной пересылки', async () => {
+    vi.useFakeTimers();
+    const fetch = hang();
     vi.stubGlobal('fetch', fetch);
-    const p = generateJson({ ...req, storage: memoryStorage() });
-    const check = expect(p).rejects.toMatchObject({ kind: 'timeout' });
+    const media = { ...req, parts: [{ inlineData: { mimeType: 'audio/webm', data: 'AAA' } }, { text: 'x' }] };
+    const p = generateJson({ ...media, storage: memoryStorage({ [MODEL_CACHE_KEY]: 'gemini-2.5-flash' }) });
+    const check = expect(p).rejects.toMatchObject({ kind: 'timeout', message: expect.not.stringMatching(/Росси/) });
     await vi.advanceTimersByTimeAsync(GENERATE_TIMEOUT_MS + 10);
     await check;
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('сеть недоступна → ошибка про интернет/VPN', async () => {
+  it('текст: зависшая модель → пробует следующую и запоминает рабочую', async () => {
+    vi.useFakeTimers();
+    const hung = hang();
+    const fetch = vi.fn((url, opts) => {
+      if (url.includes('/models?')) return Promise.resolve(modelsList('gemini-3.0-flash', 'gemini-2.5-flash'));
+      if (url.includes('gemini-3.0-flash:')) return hung(url, opts);
+      return Promise.resolve(answer({ ok: 1 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const storage = memoryStorage();
+    const p = generateJson({ ...req, storage, timeoutMs: 1000 });
+    await vi.advanceTimersByTimeAsync(1010);
+    expect(await p).toEqual({ ok: 1 });
+    expect(storage.getItem(MODEL_CACHE_KEY)).toBe('gemini-2.5-flash');
+  });
+
+  it('сеть недоступна → ошибка про интернет', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(generateJson({ ...req, storage: memoryStorage() })).rejects.toMatchObject({ kind: 'network' });
   });
