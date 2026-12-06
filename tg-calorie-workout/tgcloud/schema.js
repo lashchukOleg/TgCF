@@ -45,3 +45,14 @@ export const workoutLogs = table('workout_logs', {
   completed: integer('completed').default(0),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const todos = table('todos', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  chatId: integer('chat_id').notNull(),
+  title: text('title').notNull(),
+  dueDate: text('due_date'), // YYYY-MM-DD или null
+  priority: text('priority').default('normal'), // high | normal | low
+  done: integer('done').default(0),
+  doneAt: text('done_at'),
+  createdAt: text('created_at').notNull(),
+});

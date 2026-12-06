@@ -2,6 +2,7 @@
 // Схема (responseSchema) заставляет модель вернуть ровно нужные поля — без разбора «свободного» текста.
 
 import { LIMITS, sanitizeFoodItem } from './limits';
+import { sanitizeTodo } from './todos';
 
 const FOOD_ITEM_SCHEMA = {
   type: 'OBJECT',
@@ -59,6 +60,52 @@ export const WORKOUT_SCHEMA = {
   },
   required: ['exercises'],
 };
+
+export const TODO_VOICE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    transcript: { type: 'STRING', description: 'Распознанная речь дословно' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING', description: 'Задача коротко, с глагола: «Купить молоко»' },
+          dueDate: { type: 'STRING', description: 'Срок YYYY-MM-DD или пустая строка, если срок не назван' },
+          priority: { type: 'STRING', enum: ['high', 'normal', 'low'] },
+        },
+        required: ['title', 'dueDate', 'priority'],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+/** Контекст дат для ИИ: «завтра», «в пятницу» считаются от сегодняшнего дня пользователя */
+export function todoDateContext(today) {
+  const d = new Date(`${today}T12:00:00`);
+  const weekday = Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('ru-RU', { weekday: 'long' });
+  return `Сегодня ${today}${weekday ? ` (${weekday})` : ''}. `;
+}
+
+export const TODO_ASSISTANT =
+  'Ты помощник, который ведёт список дел. Разбиваешь речь на отдельные задачи. ' +
+  'Каждая задача — коротко, по-русски, с заглавной буквы и с глагола («Позвонить маме», «Оплатить интернет»), без слов «надо», «нужно», «не забыть». ' +
+  'Относительные сроки («завтра», «в пятницу», «через неделю», «к 15-му») переводи в дату YYYY-MM-DD; ' +
+  '«в пятницу» — ближайшая пятница после сегодняшнего дня, если сегодня не пятница. Если срок не назван — dueDate пустая строка. ' +
+  'priority: high — если сказано «срочно», «важно», «обязательно»; low — «когда-нибудь», «не срочно», «потом»; иначе normal. ' +
+  'Отвечай строго по JSON-схеме.';
+
+/** Текст задания для разбора голосовых задач (общий для клиента и сервера) */
+export function todoVoiceInstruction(transcript, today) {
+  return (
+    todoDateContext(today) +
+    (transcript
+      ? `Пользователь написал: «${String(transcript).slice(0, 1000)}». `
+      : 'В аудио пользователь по-русски диктует дела. Распознай речь и запиши её в transcript. ') +
+    'Выдели каждую задачу отдельным элементом items. Если в речи нет ни одной задачи — верни пустой items.'
+  );
+}
 
 const NUTRITIONIST =
   'Ты опытный нутрициолог и помогаешь вести дневник калорий. ' +
@@ -138,6 +185,14 @@ export function buildAiRequest(task, payload = {}) {
     };
   }
 
+  if (task === 'parseVoiceTodos') {
+    return {
+      systemInstruction: TODO_ASSISTANT,
+      schema: TODO_VOICE_SCHEMA,
+      parts: [...media('audio/webm'), { text: todoVoiceInstruction(transcript, payload.today) }],
+    };
+  }
+
   throw new Error(`Неизвестная задача ИИ: ${task}`);
 }
 
@@ -171,6 +226,17 @@ export function sanitizeAiResult(task, res) {
             .filter((s) => s.reps > 0),
         }))
         .filter((e) => e.sets.length > 0),
+    };
+  }
+  if (task === 'parseVoiceTodos') {
+    return {
+      ...(data.transcript ? { transcript: String(data.transcript) } : {}),
+      items: (Array.isArray(data.items) ? data.items : [])
+        .map((it) =>
+          sanitizeTodo({ title: it?.title, dueDate: it?.dueDate, priority: it?.priority })
+        )
+        .filter(Boolean)
+        .map(({ title, dueDate, priority }) => ({ title, dueDate, priority })),
     };
   }
   const items = (Array.isArray(data.items) ? data.items : [])

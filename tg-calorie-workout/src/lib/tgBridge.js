@@ -2,6 +2,7 @@ import { localDateStr } from './date';
 import { MODEL_CACHE_KEY, generateJson } from './gemini';
 import { buildAiRequest, sanitizeAiResult } from './aiPrompts';
 import { sanitizeFoodItem, sanitizeGoals } from './limits';
+import { TODO_LIMITS, sanitizeTodo } from './todos';
 
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
@@ -115,6 +116,7 @@ function loadLocalState() {
         customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
         customPrograms: parsed.customPrograms || {},
         calendarWorkouts: Array.isArray(parsed.calendarWorkouts) ? parsed.calendarWorkouts : [],
+        todos: Array.isArray(parsed.todos) ? parsed.todos : [],
       };
     }
   } catch {
@@ -135,6 +137,7 @@ function loadLocalState() {
     customFoods: [],
     customPrograms: {},
     calendarWorkouts: [],
+    todos: [],
   };
 }
 
@@ -209,6 +212,19 @@ export async function saveCustomFood(food) {
   cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
+const TODOS_CLOUD_KEY = 'fitmini_todos';
+
+function saveTodos(state) {
+  saveLocalState(state);
+  // CloudStorage принимает до 4 КБ на ключ: если список больше, он остаётся только на устройстве
+  cloudSet(TODOS_CLOUD_KEY, state.todos);
+}
+
+function nextTodoId(todos) {
+  const maxId = todos.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
+  return Math.max(Date.now(), maxId + 1);
+}
+
 function callDirectGemini(task, payload) {
   return generateJson({
     apiKey: getLocalGeminiKey(),
@@ -218,7 +234,13 @@ function callDirectGemini(task, payload) {
 
 // Эндпоинты, которым важен «сегодняшний» день: передаём локальную дату клиента,
 // иначе сервер/фолбэк берут UTC и после полуночи по Москве показывают вчерашний дневник.
-const DATE_AWARE_ENDPOINTS = new Set(['getState', 'addFoodLogs', 'updateFoodLog', 'deleteFoodLog']);
+const DATE_AWARE_ENDPOINTS = new Set([
+  'getState',
+  'addFoodLogs',
+  'updateFoodLog',
+  'deleteFoodLog',
+  'parseVoiceTodos', // «завтра» и «в пятницу» считаются от местной даты
+]);
 
 export function callServerless(endpoint, rawPayload = {}) {
   const payload = DATE_AWARE_ENDPOINTS.has(endpoint)
@@ -334,10 +356,74 @@ async function handleClientFallback(endpoint, payload) {
       cloudSet('fitmini_workouts', state.workouts);
       return payload;
     }
+    case 'getTodos': {
+      if (isTelegramCloudStorage()) {
+        const cTodos = await cloudGet(TODOS_CLOUD_KEY);
+        // Список больше 4 КБ в облако не попадает — тогда там устаревшая копия, а верна локальная
+        const localSynced = JSON.stringify(state.todos).length <= 4096;
+        if (Array.isArray(cTodos) && localSynced) {
+          state.todos = cTodos;
+          saveLocalState(state);
+        }
+      }
+      return { todos: state.todos.map(sanitizeTodo).filter(Boolean) };
+    }
+    case 'addTodos': {
+      const items = (Array.isArray(payload.items) ? payload.items : [payload])
+        .map(sanitizeTodo)
+        .filter(Boolean);
+      if (state.todos.length + items.length > TODO_LIMITS.maxItems) {
+        throw new Error(`Не больше ${TODO_LIMITS.maxItems} задач — удалите выполненные`);
+      }
+      const firstId = nextTodoId(state.todos);
+      const now = new Date().toISOString();
+      const inserted = items.map(({ title, dueDate, priority }, idx) => ({
+        id: firstId + idx,
+        title,
+        dueDate,
+        priority,
+        done: false,
+        doneAt: null,
+        createdAt: now,
+      }));
+      state.todos.push(...inserted);
+      saveTodos(state);
+      return { inserted };
+    }
+    case 'updateTodo': {
+      const idx = state.todos.findIndex((t) => t.id === payload.id);
+      if (idx < 0) throw new Error('Задача не найдена');
+      const prev = state.todos[idx];
+      const patch = {};
+      for (const key of ['title', 'dueDate', 'priority', 'done']) {
+        if (key in payload) patch[key] = payload[key];
+      }
+      const next = sanitizeTodo({ ...prev, ...patch });
+      if (!next) throw new Error('Текст задачи не может быть пустым');
+      if ('done' in patch && next.done !== prev.done) {
+        next.doneAt = next.done ? new Date().toISOString() : null;
+      }
+      state.todos[idx] = next;
+      saveTodos(state);
+      return { todo: next };
+    }
+    case 'deleteTodo': {
+      state.todos = state.todos.filter((t) => t.id !== payload.id);
+      saveTodos(state);
+      return { deletedId: payload.id };
+    }
+    case 'clearDoneTodos': {
+      const before = state.todos.length;
+      state.todos = state.todos.filter((t) => !t.done);
+      saveTodos(state);
+      return { deleted: before - state.todos.length };
+    }
     case 'analyzeFoodPhoto':
     case 'parseVoiceFood':
     case 'parseVoiceWorkout':
       return callDirectGemini(endpoint, payload);
+    case 'parseVoiceTodos':
+      return callDirectGemini(endpoint, { ...payload, today: payload.date || today });
     default:
       throw new Error(`Unknown endpoint: ${endpoint}`);
   }

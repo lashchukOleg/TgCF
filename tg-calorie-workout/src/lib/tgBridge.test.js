@@ -62,3 +62,37 @@ describe('локальное хранилище дневника по дням',
     expect(p).not.toHaveProperty('date');
   });
 });
+
+describe('локальное хранилище задач', () => {
+  beforeEach(() => store.clear());
+
+  it('добавление, отметка, правка и удаление', async () => {
+    const { inserted } = await callServerless('addTodos', {
+      items: [{ title: ' Купить молоко ', dueDate: '2026-12-07' }, { title: '' }, { title: 'Позвонить', priority: 'high' }],
+    });
+    expect(inserted.map((t) => t.title)).toEqual(['Купить молоко', 'Позвонить']);
+    expect(new Set(inserted.map((t) => t.id)).size).toBe(2);
+
+    const [milk, call] = inserted;
+    const { todo } = await callServerless('updateTodo', { id: milk.id, done: true });
+    expect(todo.done).toBe(true);
+    expect(todo.doneAt).toBeTruthy();
+
+    await callServerless('updateTodo', { id: call.id, title: 'Позвонить маме', dueDate: 'мусор' });
+    await expect(callServerless('updateTodo', { id: call.id, title: '  ' })).rejects.toThrow();
+
+    let { todos } = await callServerless('getTodos');
+    expect(todos.find((t) => t.id === call.id)).toMatchObject({ title: 'Позвонить маме', dueDate: '', priority: 'high' });
+
+    expect((await callServerless('clearDoneTodos')).deleted).toBe(1);
+    await callServerless('deleteTodo', { id: call.id });
+    ({ todos } = await callServerless('getTodos'));
+    expect(todos).toEqual([]);
+  });
+
+  it('не даёт превысить лимит задач', async () => {
+    const items = Array.from({ length: 200 }, (_, i) => ({ title: `t${i}` }));
+    await callServerless('addTodos', { items });
+    await expect(callServerless('addTodos', { items: [{ title: 'ещё' }] })).rejects.toThrow(/200/);
+  });
+});

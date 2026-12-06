@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Dumbbell, Settings, Utensils, Wifi } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Dumbbell, ListTodo, Settings, Utensils, Wifi } from 'lucide-react';
 import NutritionTab from './components/NutritionTab';
 import WorkoutTab from './components/WorkoutTab';
+import TodoTab from './components/TodoTab';
 import WorkoutSettingsSection from './components/WorkoutSettingsSection';
 import { Field, Segmented, Sheet, Spinner, Toaster } from './components/ui';
 import {
@@ -21,6 +22,7 @@ import { toast } from './lib/toast';
 const TABS = [
   { id: 'nutrition', title: 'Питание', navLabel: 'Калории', icon: Utensils },
   { id: 'workout', title: 'Тренировки', navLabel: 'Тренировки', icon: Dumbbell },
+  { id: 'todo', title: 'Задачи', navLabel: 'Задачи', icon: ListTodo },
 ];
 
 function todayLabel() {
@@ -385,7 +387,9 @@ export default function App() {
         <LoadingSkeleton />
       ) : (
         <div className="tab-view" key={tab}>
-          {tab === 'nutrition' ? (
+          {tab === 'todo' ? (
+            <TodoTab />
+          ) : tab === 'nutrition' ? (
             <NutritionTab
               profile={profile}
               foods={foods}

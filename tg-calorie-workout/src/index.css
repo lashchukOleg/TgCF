@@ -1217,7 +1217,7 @@ button:focus-visible {
   width: 100%;
   max-width: 520px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
@@ -1505,4 +1505,164 @@ button:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* =========================================================================
+   Задачи
+   ========================================================================= */
+
+.todo-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.todo-summary b {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.todo-add {
+  display: flex;
+  gap: 8px;
+}
+
+.todo-add .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.todo-add-btn {
+  flex-shrink: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.todo-add-btn:disabled {
+  background: var(--surface-2);
+  color: var(--hint);
+}
+
+.todo-date-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+/* нативный календарь поверх чипа: тап по чипу открывает выбор даты */
+.todo-date-chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+
+.todo-list {
+  margin-top: 8px;
+}
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--separator);
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+.todo-item:last-child {
+  border-bottom: none;
+}
+
+.todo-check {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--hint);
+  background: transparent;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
+}
+
+.todo-check:active {
+  transform: scale(0.88);
+}
+
+.todo-check.checked {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.todo-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.todo-title {
+  font-size: 15px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.todo-item.is-done .todo-title {
+  color: var(--hint);
+  text-decoration: line-through;
+}
+
+.todo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.todo-badge,
+.todo-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hint);
+}
+
+.todo-badge.is-high {
+  color: var(--warning);
+}
+
+.todo-due.due-overdue {
+  color: var(--danger);
+}
+
+.todo-due.due-today {
+  color: var(--accent);
+}
+
+.todo-draft .input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.todo-draft .todo-meta {
+  margin-top: 6px;
 }
