@@ -37,6 +37,12 @@ import {
   summarizeSession,
 } from '../data/workoutPresets';
 import {
+  getNextProgramDay,
+  getScheduleMode,
+  inferProgramDayKey,
+  stripWeekdayPrefix,
+} from '../data/workoutQueue';
+import {
   addCalendarWorkout,
   callServerless,
   deleteCalendarWorkout,
@@ -85,6 +91,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftExercises, setDraftExercises] = useState([]);
   const [draftNotes, setDraftNotes] = useState('');
+  // Какой день программы выполняется (сохраняется с тренировкой — по нему считается очередь)
+  const [draftDayKey, setDraftDayKey] = useState(null);
   const [showPicker, setShowPicker] = useState(false);
 
   const [recording, setRecording] = useState(false);
@@ -122,6 +130,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   }, [activePreset, profile._programRev]);
 
   const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
+  const scheduleMode = getScheduleMode(profile);
+  const isQueue = scheduleMode === 'queue';
+  const dayTitle = (day) => (isQueue ? stripWeekdayPrefix(day?.title) : day?.title || '');
 
   const { cycleNumber, weekNumber: currentWeek } = useMemo(
     () => getMesocycleForWeek(profile.cycleStartDate, weekDays[0].dateStr),
@@ -224,10 +235,12 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       setIsEditing(false);
       setDraftExercises(existing.exercises || []);
       setDraftNotes(existing.notes || '');
+      setDraftDayKey(existing.dayKey || null);
     } else {
       setIsEditing(true);
       setDraftExercises([]);
       setDraftNotes('');
+      setDraftDayKey(null);
     }
   }, [selectedDate, calendarWorkouts.length]);
 
@@ -240,9 +253,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     return { count: weekWorkouts.length, volume };
   }, [weekDays, calendarWorkouts]);
 
+  // В режиме очереди цель недели — пройти программу один раз
   const plannedThisWeek = useMemo(
-    () => weekDays.filter((wd) => programDays.some((d) => d.weekday === wd.weekday)).length,
-    [weekDays, programDays]
+    () =>
+      isQueue
+        ? programDays.length
+        : weekDays.filter((wd) => programDays.some((d) => d.weekday === wd.weekday)).length,
+    [isQueue, weekDays, programDays]
   );
 
   const selectedDayInfo =
@@ -250,7 +267,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     weekDays.find((d) => d.dateStr === todayStr) ||
     weekDays[0];
 
-  const ghostDay = programDays.find((d) => d.weekday === selectedDayInfo.weekday) || null;
+  // План на выбранный день: по очереди — следующая после последней сделанной, иначе — по дню недели
+  const ghostDay = isQueue
+    ? getNextProgramDay(programDays, calendarWorkouts, selectedDate)
+    : programDays.find((d) => d.weekday === selectedDayInfo.weekday) || null;
+  const savedDay = savedWorkout
+    ? programDays.find((d) => d.key === inferProgramDayKey(savedWorkout, programDays)) || null
+    : null;
 
   function goToWeek(next) {
     haptic.select();
@@ -265,11 +288,16 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     setShowPicker(false);
   }
 
-  function handleLoadGhostPlan() {
-    if (!ghostDay) return;
+  function loadProgramDay(day) {
+    if (!day) return;
     haptic.tap();
-    setDraftExercises(ghostDay.exercises.map(buildDraftExercise));
+    setDraftExercises(day.exercises.map(buildDraftExercise));
+    setDraftDayKey(day.key);
     setIsEditing(true);
+  }
+
+  function handleLoadGhostPlan() {
+    loadProgramDay(ghostDay);
   }
 
   function updateSet(exIdx, setIdx, field, val) {
@@ -312,6 +340,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
   function startEditingSaved() {
     haptic.tap();
+    setDraftDayKey(savedWorkout.dayKey || null);
     setDraftExercises(
       savedWorkout.exercises.map((ex) => ({
         ...ex,
@@ -359,6 +388,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           date: selectedDate,
           exercises: cleaned,
           notes: draftNotes.trim(),
+          // Загружено из программы — помним день; собрано вручную — пробуем узнать по упражнениям
+          dayKey: draftDayKey || inferProgramDayKey({ exercises: cleaned }, programDays),
         });
       }
       setCalendarWorkouts(getCalendarWorkouts());
@@ -530,7 +561,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           const programDay = programDays.find((d) => d.weekday === wd.weekday);
           const daySaved = getSavedForDate(wd.dateStr);
           const isCompleted = Boolean(daySaved && daySaved.exercises?.length > 0);
-          const isPlanned = Boolean(programDay) && !isCompleted;
+          const isPlanned = !isQueue && Boolean(programDay) && !isCompleted;
           const cls = [
             'day-cell',
             selectedDate === wd.dateStr && 'is-selected',
@@ -631,6 +662,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           <div>
             <div>{formatFullDateRu(selectedDate)}</div>
             <div className="muted text-xs" style={{ fontWeight: 400 }}>
+              {savedWorkout && !isEditing && savedDay ? `${dayTitle(savedDay)} · ` : ''}
               {weekMeta.description}
             </div>
           </div>
@@ -710,12 +742,30 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             {ghostDay && draftExercises.length === 0 && (
               <button type="button" className="dashed-action" onClick={handleLoadGhostPlan}>
                 <div className="dashed-action-title">
-                  <Ghost size={16} /> План на этот день: {ghostDay.title}
+                  <Ghost size={16} /> {isQueue ? 'Следующая по очереди' : 'План на этот день'}: {dayTitle(ghostDay)}
                 </div>
                 <div className="muted text-xs" style={{ marginTop: 2 }}>
                   Нажмите, чтобы загрузить упражнения недели {currentWeek} ({weekMeta.badge})
                 </div>
               </button>
+            )}
+
+            {isQueue && ghostDay && draftExercises.length === 0 && programDays.length > 1 && (
+              // minWidth: 0 — иначе прокручиваемая строка чипов растягивает сетку шире экрана
+              <div style={{ minWidth: 0 }}>
+                <div className="muted text-xs" style={{ marginBottom: 6 }}>
+                  Или другая тренировка из программы:
+                </div>
+                <div className="chip-row">
+                  {programDays
+                    .filter((d) => d.key !== ghostDay.key)
+                    .map((d) => (
+                      <button key={d.key} type="button" className="chip chip-sm" onClick={() => loadProgramDay(d)}>
+                        {dayTitle(d)}
+                      </button>
+                    ))}
+                </div>
+              </div>
             )}
 
             {!ghostDay && draftExercises.length === 0 && (

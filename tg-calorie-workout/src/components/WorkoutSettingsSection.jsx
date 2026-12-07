@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Dumbbell, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { confirmAction, haptic } from '../lib/tgUi';
 import { toast } from '../lib/toast';
-import { EmptyState, Field } from './ui';
+import { EmptyState, Field, Segmented } from './ui';
+import { SCHEDULE_MODES, getScheduleMode, stripWeekdayPrefix } from '../data/workoutQueue';
 import { EXERCISE_CATALOG, WORKOUT_PRESETS } from '../data/workoutPresets';
 import {
   callServerless,
@@ -30,6 +31,17 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
     setSelectedDayKey(nextDays[0]?.key || '');
     await callServerless('updateProfile', { activePresetId: nextId });
     onProfileUpdate({ activePresetId: nextId });
+  }
+
+  const scheduleMode = getScheduleMode(profile);
+
+  async function handleScheduleModeChange(mode) {
+    onProfileUpdate({ scheduleMode: mode });
+    try {
+      await callServerless('updateProfile', { scheduleMode: mode });
+    } catch (err) {
+      toast.error(err.message || 'Не удалось сохранить режим');
+    }
   }
 
   async function persistDays(nextDays) {
@@ -111,6 +123,16 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
       </Field>
 
       <div>
+        <div className="section-label">Расписание</div>
+        <Segmented value={scheduleMode} onChange={handleScheduleModeChange} options={SCHEDULE_MODES} />
+        <div className="muted text-xs" style={{ marginTop: 6 }}>
+          {scheduleMode === 'queue'
+            ? 'Тренировки идут по кругу в любые дни: после последней сделанной предлагается следующая.'
+            : 'Каждая тренировка закреплена за своим днём недели.'}
+        </div>
+      </div>
+
+      <div>
         <div className="row" style={{ marginBottom: 8 }}>
           <span className="section-label" style={{ margin: 0 }}>
             Упражнения по дням
@@ -131,7 +153,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                 setSelectedDayKey(d.key);
               }}
             >
-              {d.title}
+              {scheduleMode === 'queue' ? stripWeekdayPrefix(d.title) : d.title}
             </button>
           ))}
         </div>
