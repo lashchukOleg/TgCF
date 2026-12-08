@@ -1666,3 +1666,50 @@ button:focus-visible {
 .todo-draft .todo-meta {
   margin-top: 6px;
 }
+
+/* =========================================================================
+   ИИ-разбор тренировок
+   ========================================================================= */
+
+.analysis-card {
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-top: 10px;
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+.card > .analysis-card:first-child {
+  margin-top: 0;
+}
+
+.analysis-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.analysis-text {
+  line-height: 1.45;
+}
+
+.analysis-muscle {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--separator);
+}
+
+.analysis-muscle:last-child {
+  border-bottom: none;
+}
+
+.analysis-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: grid;
+  gap: 4px;
+}

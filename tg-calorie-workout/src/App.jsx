@@ -18,6 +18,7 @@ import { GOAL_MODES, applyCaloriesInput, switchGoalMode } from './lib/nutrition'
 import { LIMITS, sanitizeFoodItem, sanitizeGoals, validateGoals } from './lib/limits';
 import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
+import { useWorkoutAnalyzer } from './lib/useWorkoutAnalyzer';
 
 const TABS = [
   { id: 'nutrition', title: 'Питание', navLabel: 'Калории', icon: Utensils },
@@ -70,6 +71,8 @@ export default function App() {
     currentWeek: 1,
   });
   const [foods, setFoods] = useState([]);
+  // Через час после тренировки Gemini разбирает её сам, в воскресенье вечером — итог недели
+  useWorkoutAnalyzer(profile);
   const [workouts, setWorkouts] = useState([]);
 
   const [showSettings, setShowSettings] = useState(false);

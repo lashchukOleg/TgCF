@@ -165,6 +165,11 @@ export async function deleteCalendarWorkout(id) {
   cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
 }
 
+/** Дневник питания на этом устройстве (все дни) — для ИИ-разбора тренировок */
+export function getLocalFoods() {
+  return loadLocalState().foods || [];
+}
+
 export function getCustomPrograms() {
   return loadLocalState().customPrograms || {};
 }

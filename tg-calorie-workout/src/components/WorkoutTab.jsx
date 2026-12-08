@@ -56,6 +56,9 @@ import { confirmAction, haptic } from '../lib/tgUi';
 import { LIMITS, checkRange, validateSets } from '../lib/limits';
 import { toast } from '../lib/toast';
 import ExercisePickerModal from './ExercisePickerModal';
+import AnalysisCard from './AnalysisCard';
+import { analysisStatus } from '../lib/workoutAnalysis';
+import { analyzeWorkout, summarizeWeek, useAnalyses } from '../lib/useWorkoutAnalyzer';
 import { EmptyState, Spinner } from './ui';
 
 function calcWorkoutVolume(exercises) {
@@ -93,6 +96,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   const [draftNotes, setDraftNotes] = useState('');
   // Какой день программы выполняется (сохраняется с тренировкой — по нему считается очередь)
   const [draftDayKey, setDraftDayKey] = useState(null);
+  const analyses = useAnalyses();
   const [showPicker, setShowPicker] = useState(false);
 
   const [recording, setRecording] = useState(false);
@@ -390,6 +394,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           notes: draftNotes.trim(),
           // Загружено из программы — помним день; собрано вручную — пробуем узнать по упражнениям
           dayKey: draftDayKey || inferProgramDayKey({ exercises: cleaned }, programDays),
+          // От этого времени отсчитывается час до ИИ-разбора
+          updatedAt: new Date().toISOString(),
         });
       }
       setCalendarWorkouts(getCalendarWorkouts());
@@ -616,6 +622,30 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         </div>
       </div>
 
+      {/* Итог недели от Gemini */}
+      {(() => {
+        const weekStart = weekDays[0].dateStr;
+        const summary = analyses.week.items[weekStart];
+        const error = analyses.week.errors[weekStart];
+        const busy = analyses.busy.has(`k:${weekStart}`);
+        const hasWorkouts = weekStats.count > 0 && weekStart <= getMondayStr(new Date());
+        if (!summary && !busy && !error && !hasWorkouts) return null;
+        return (
+          <AnalysisCard
+            title="Итог недели"
+            data={summary}
+            status={summary ? { state: 'done' } : error ? { state: 'failed', message: error.message } : { state: 'none' }}
+            busy={busy}
+            runLabel="Подвести итог"
+            onRun={
+              hasWorkouts
+                ? () => summarizeWeek(weekStart, profile).catch((err) => toast.error(err.message))
+                : null
+            }
+          />
+        );
+      })()}
+
       {/* Голос / текст */}
       <div className="action-row">
         <button
@@ -722,7 +752,19 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               </strong>
             </div>
 
-            <div className="row" style={{ gap: 8 }}>
+            <AnalysisCard
+              title="Разбор Gemini"
+              data={analyses.workout.items[selectedDate]}
+              status={analysisStatus(
+                savedWorkout,
+                analyses.workout.items[selectedDate],
+                analyses.workout.errors[selectedDate]
+              )}
+              busy={analyses.busy.has(`w:${selectedDate}`)}
+              onRun={() => analyzeWorkout(savedWorkout, profile).catch((err) => toast.error(err.message))}
+            />
+
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
               <button type="button" className="btn btn-secondary grow" onClick={startEditingSaved}>
                 <Pencil size={16} /> Редактировать
               </button>
