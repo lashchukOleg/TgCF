@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Dumbbell, Plus, Search } from 'lucide-react';
+import { Dumbbell, History, Plus, Search } from 'lucide-react';
 import { EXERCISE_CATALOG } from '../data/workoutPresets';
 import { haptic } from '../lib/tgUi';
 import { EmptyState, Sheet } from './ui';
 
 const MUSCLE_FILTERS = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс'];
 
-export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }) {
+export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, customExercises = [] }) {
   const [search, setSearch] = useState('');
   const [muscle, setMuscle] = useState('Все');
   const [showCustom, setShowCustom] = useState(false);
@@ -20,6 +20,41 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
       return true;
     });
   }, [search, muscle]);
+
+  // Свои упражнения из истории — с теми же фильтрами, что и каталог
+  const myFiltered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customExercises.filter((ex) => {
+      if (muscle !== 'Все' && ex.muscle !== muscle) return false;
+      if (q && !ex.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [customExercises, search, muscle]);
+
+  function renderItem(ex, extra = '') {
+    const prev = getLastWeight ? getLastWeight(ex) : null;
+    return (
+      <button
+        key={ex.id || ex.name}
+        type="button"
+        className="list-btn"
+        onClick={() => {
+          haptic.tap();
+          onSelect(ex);
+        }}
+      >
+        <div className="grow">
+          <div className="item-title">{ex.name}</div>
+          <div className="muted text-xs">
+            {ex.muscle}
+            {prev ? ` · Прошлый раз: ${prev.weightKg} кг × ${prev.reps}` : ''}
+            {extra}
+          </div>
+        </div>
+        <Plus size={18} className="plus" />
+      </button>
+    );
+  }
 
   function handleAddCustom(e) {
     e.preventDefault();
@@ -92,35 +127,25 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight }
           </form>
         )}
 
+        {myFiltered.length > 0 && (
+          <div>
+            <div className="section-label row-start" style={{ gap: 4, marginTop: 4 }}>
+              <History size={13} /> Мои упражнения
+            </div>
+            {myFiltered.map((ex) => renderItem(ex))}
+            <div className="section-label" style={{ marginTop: 12 }}>
+              Каталог
+            </div>
+          </div>
+        )}
+
         <div>
-          {filtered.length === 0 ? (
+          {filtered.length === 0 && myFiltered.length === 0 ? (
             <EmptyState icon={Dumbbell} title="Ничего не найдено">
               Попробуйте другой фильтр или добавьте своё упражнение
             </EmptyState>
           ) : (
-            filtered.map((ex) => {
-              const prev = getLastWeight ? getLastWeight(ex) : null;
-              return (
-                <button
-                  key={ex.id}
-                  type="button"
-                  className="list-btn"
-                  onClick={() => {
-                    haptic.tap();
-                    onSelect(ex);
-                  }}
-                >
-                  <div className="grow">
-                    <div className="item-title">{ex.name}</div>
-                    <div className="muted text-xs">
-                      {ex.muscle}
-                      {prev ? ` · Прошлый раз: ${prev.weightKg} кг × ${prev.reps}` : ''}
-                    </div>
-                  </div>
-                  <Plus size={18} className="plus" />
-                </button>
-              );
-            })
+            filtered.map((ex) => renderItem(ex))
           )}
         </div>
       </div>

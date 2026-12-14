@@ -57,6 +57,7 @@ import { LIMITS, checkRange, validateSets } from '../lib/limits';
 import { toast } from '../lib/toast';
 import ExercisePickerModal from './ExercisePickerModal';
 import AnalysisCard from './AnalysisCard';
+import { collectCustomExercises } from '../data/customExercises';
 import { analysisStatus } from '../lib/workoutAnalysis';
 import { analyzeWorkout, summarizeWeek, useAnalyses } from '../lib/useWorkoutAnalyzer';
 import { EmptyState, Spinner } from './ui';
@@ -525,6 +526,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           onSelect={addExerciseToDraft}
           onClose={() => setShowPicker(false)}
           getLastWeight={(ex) => getLastExerciseHistory(ex, selectedDate)}
+          customExercises={collectCustomExercises(calendarWorkouts)}
         />
       )}
 
