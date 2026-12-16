@@ -49,6 +49,30 @@ export function setLocalGeminiKey(key) {
   localStorage.removeItem(MODEL_CACHE_KEY);
 }
 
+// --- Синхронизация с Telegram CloudStorage --------------------------------------
+// Каждая запись в облако хранит время изменения: { __v: 2, t, d }. Устройство помнит,
+// когда само меняло ключ (SYNC_META_KEY). При чтении побеждает более свежая копия —
+// поэтому устаревшее облако (запись ещё не дошла или не влезла в 4 КБ) больше
+// не затирает только что добавленную еду.
+
+const SYNC_META_KEY = 'fitmini_sync_meta';
+const CLOUD_LIMIT = 4096;
+
+function getSyncMeta() {
+  try {
+    return JSON.parse(localStorage.getItem(SYNC_META_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function markLocalChange(key, t) {
+  const meta = getSyncMeta();
+  meta[key] = t;
+  localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta));
+}
+
+/** Значение из облака: { value, t } (t = 0 у записей старого формата) или null */
 function cloudGet(key) {
   const cs = getTgWebApp()?.CloudStorage;
   if (!cs || !isTelegramCloudStorage()) return Promise.resolve(null);
@@ -57,13 +81,14 @@ function cloudGet(key) {
     try {
       cs.getItem(key, (err, val) => {
         clearTimeout(timer);
-        if (err || !val) resolve(null);
-        else {
-          try {
-            resolve(JSON.parse(val));
-          } catch {
-            resolve(null);
-          }
+        if (err || !val) return resolve(null);
+        try {
+          const parsed = JSON.parse(val);
+          resolve(
+            parsed && parsed.__v === 2 ? { value: parsed.d, t: Number(parsed.t) || 0 } : { value: parsed, t: 0 }
+          );
+        } catch {
+          resolve(null);
         }
       });
     } catch {
@@ -73,19 +98,20 @@ function cloudGet(key) {
   });
 }
 
-function cloudSet(key, value) {
+function writeCloud(key, value, t) {
   const cs = getTgWebApp()?.CloudStorage;
   if (!cs || !isTelegramCloudStorage()) return Promise.resolve();
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(), 600);
+    const timer = setTimeout(() => resolve(), 1500);
     try {
-      const str = JSON.stringify(value);
-      if (str.length <= 4096) {
+      const str = JSON.stringify({ __v: 2, t, d: value });
+      if (str.length <= CLOUD_LIMIT) {
         cs.setItem(key, str, () => {
           clearTimeout(timer);
           resolve();
         });
       } else {
+        // Не влезает — остаётся только на устройстве; локальная отметка времени не даст старому облаку её затереть
         clearTimeout(timer);
         resolve();
       }
@@ -94,6 +120,25 @@ function cloudSet(key, value) {
       resolve();
     }
   });
+}
+
+/** Сохранить изменение: отметка времени на устройстве сразу, запись в облако — дождаться */
+function cloudSet(key, value) {
+  const t = Date.now();
+  markLocalChange(key, t);
+  return writeCloud(key, value, t);
+}
+
+/**
+ * Брать ли значение из облака вместо локального.
+ * Облако новее (или устройство этот ключ не меняло) → да. Иначе — оставляем локальное
+ * и дозаписываем его в облако, чтобы другие устройства тоже получили свежую копию.
+ */
+function useCloud(key, cloud, localValue) {
+  const localT = getSyncMeta()[key] || 0;
+  if (cloud && (cloud.t > 0 ? cloud.t >= localT : localT === 0)) return true;
+  if (localT > 0 && localValue !== undefined) writeCloud(key, localValue, localT);
+  return false;
 }
 
 function loadLocalState() {
@@ -154,7 +199,7 @@ export async function addCalendarWorkout(entry) {
   const item = { ...entry, id: entry.id || Date.now() + Math.floor(Math.random() * 1000) };
   state.calendarWorkouts = [...(state.calendarWorkouts || []), item];
   saveLocalState(state);
-  cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
+  await cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
   return item;
 }
 
@@ -162,7 +207,7 @@ export async function deleteCalendarWorkout(id) {
   const state = loadLocalState();
   state.calendarWorkouts = (state.calendarWorkouts || []).filter((w) => w.id !== id);
   saveLocalState(state);
-  cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
+  await cloudSet('fitmini_calendar_workouts', state.calendarWorkouts);
 }
 
 /** Дневник питания на этом устройстве (все дни) — для ИИ-разбора тренировок */
@@ -178,7 +223,7 @@ export async function saveCustomProgramDays(presetId, days) {
   const state = loadLocalState();
   state.customPrograms = { ...(state.customPrograms || {}), [presetId]: days };
   saveLocalState(state);
-  cloudSet('fitmini_custom_programs', state.customPrograms);
+  await cloudSet('fitmini_custom_programs', state.customPrograms);
 }
 
 export async function resetCustomProgramDays(presetId) {
@@ -186,7 +231,7 @@ export async function resetCustomProgramDays(presetId) {
   if (state.customPrograms) {
     delete state.customPrograms[presetId];
     saveLocalState(state);
-    cloudSet('fitmini_custom_programs', state.customPrograms);
+    await cloudSet('fitmini_custom_programs', state.customPrograms);
   }
 }
 
@@ -214,7 +259,7 @@ export async function saveCustomFood(food) {
   );
   state.customFoods = [entry, ...filtered].slice(0, 60);
   saveLocalState(state);
-  cloudSet('fitmini_custom_foods', state.customFoods);
+  await cloudSet('fitmini_custom_foods', state.customFoods);
 }
 
 const TODOS_CLOUD_KEY = 'fitmini_todos';
@@ -222,7 +267,7 @@ const TODOS_CLOUD_KEY = 'fitmini_todos';
 function saveTodos(state) {
   saveLocalState(state);
   // CloudStorage принимает до 4 КБ на ключ: если список больше, он остаётся только на устройстве
-  cloudSet(TODOS_CLOUD_KEY, state.todos);
+  return cloudSet(TODOS_CLOUD_KEY, state.todos);
 }
 
 function nextTodoId(todos) {
@@ -271,22 +316,36 @@ async function handleClientFallback(endpoint, payload) {
   switch (endpoint) {
     case 'getState': {
       if (isTelegramCloudStorage()) {
+        const foodsKey = `fitmini_foods_${today}`;
         const [cProfile, cFoods, cWorkouts, cCustom, cPrograms, cCal] = await Promise.all([
           cloudGet('fitmini_profile'),
-          cloudGet(`fitmini_foods_${today}`),
+          cloudGet(foodsKey),
           cloudGet('fitmini_workouts'),
           cloudGet('fitmini_custom_foods'),
           cloudGet('fitmini_custom_programs'),
           cloudGet('fitmini_calendar_workouts'),
         ]);
-        if (cProfile) state.profile = cProfile;
-        if (Array.isArray(cFoods)) {
-          state.foods = [...state.foods.filter((f) => f.date !== today), ...cFoods];
+        const dayFoods = state.foods.filter((f) => f.date === today);
+        if (useCloud('fitmini_profile', cProfile, state.profile) && cProfile.value) state.profile = cProfile.value;
+        if (useCloud(foodsKey, cFoods, dayFoods) && Array.isArray(cFoods.value)) {
+          state.foods = [...state.foods.filter((f) => f.date !== today), ...cFoods.value];
         }
-        if (Array.isArray(cWorkouts)) state.workouts = cWorkouts;
-        if (Array.isArray(cCustom)) state.customFoods = cCustom;
-        if (cPrograms && typeof cPrograms === 'object') state.customPrograms = cPrograms;
-        if (Array.isArray(cCal)) state.calendarWorkouts = cCal;
+        if (useCloud('fitmini_workouts', cWorkouts, state.workouts) && Array.isArray(cWorkouts.value)) {
+          state.workouts = cWorkouts.value;
+        }
+        if (useCloud('fitmini_custom_foods', cCustom, state.customFoods) && Array.isArray(cCustom.value)) {
+          state.customFoods = cCustom.value;
+        }
+        if (
+          useCloud('fitmini_custom_programs', cPrograms, state.customPrograms) &&
+          cPrograms.value &&
+          typeof cPrograms.value === 'object'
+        ) {
+          state.customPrograms = cPrograms.value;
+        }
+        if (useCloud('fitmini_calendar_workouts', cCal, state.calendarWorkouts) && Array.isArray(cCal.value)) {
+          state.calendarWorkouts = cCal.value;
+        }
         saveLocalState(state);
       }
       return {
@@ -299,7 +358,7 @@ async function handleClientFallback(endpoint, payload) {
       // Последний рубеж: даже если интерфейс пропустил мусор, в хранилище он не попадёт
       state.profile = sanitizeGoals({ ...state.profile, ...payload });
       saveLocalState(state);
-      cloudSet('fitmini_profile', state.profile);
+      await cloudSet('fitmini_profile', state.profile);
       return state.profile;
     case 'addFoodLogs': {
       const items = Array.isArray(payload.items) ? payload.items : [payload];
@@ -313,7 +372,7 @@ async function handleClientFallback(endpoint, payload) {
       }));
       state.foods.push(...inserted);
       saveLocalState(state);
-      cloudSet(
+      await cloudSet(
         `fitmini_foods_${today}`,
         state.foods.filter((f) => f.date === today)
       );
@@ -331,7 +390,7 @@ async function handleClientFallback(endpoint, payload) {
           carbs: payload.carbs,
         });
         saveLocalState(state);
-        cloudSet(
+        await cloudSet(
           `fitmini_foods_${today}`,
           state.foods.filter((f) => f.date === today)
         );
@@ -341,7 +400,7 @@ async function handleClientFallback(endpoint, payload) {
     case 'deleteFoodLog': {
       state.foods = state.foods.filter((f) => f.id !== payload.id);
       saveLocalState(state);
-      cloudSet(
+      await cloudSet(
         `fitmini_foods_${today}`,
         state.foods.filter((f) => f.date === today)
       );
@@ -358,16 +417,14 @@ async function handleClientFallback(endpoint, payload) {
       if (idx >= 0) state.workouts[idx] = { ...state.workouts[idx], ...payload };
       else state.workouts.push({ ...payload, id: Date.now() });
       saveLocalState(state);
-      cloudSet('fitmini_workouts', state.workouts);
+      await cloudSet('fitmini_workouts', state.workouts);
       return payload;
     }
     case 'getTodos': {
       if (isTelegramCloudStorage()) {
         const cTodos = await cloudGet(TODOS_CLOUD_KEY);
-        // Список больше 4 КБ в облако не попадает — тогда там устаревшая копия, а верна локальная
-        const localSynced = JSON.stringify(state.todos).length <= 4096;
-        if (Array.isArray(cTodos) && localSynced) {
-          state.todos = cTodos;
+        if (useCloud(TODOS_CLOUD_KEY, cTodos, state.todos) && Array.isArray(cTodos.value)) {
+          state.todos = cTodos.value;
           saveLocalState(state);
         }
       }
@@ -392,7 +449,7 @@ async function handleClientFallback(endpoint, payload) {
         createdAt: now,
       }));
       state.todos.push(...inserted);
-      saveTodos(state);
+      await saveTodos(state);
       return { inserted };
     }
     case 'updateTodo': {
@@ -409,18 +466,18 @@ async function handleClientFallback(endpoint, payload) {
         next.doneAt = next.done ? new Date().toISOString() : null;
       }
       state.todos[idx] = next;
-      saveTodos(state);
+      await saveTodos(state);
       return { todo: next };
     }
     case 'deleteTodo': {
       state.todos = state.todos.filter((t) => t.id !== payload.id);
-      saveTodos(state);
+      await saveTodos(state);
       return { deletedId: payload.id };
     }
     case 'clearDoneTodos': {
       const before = state.todos.length;
       state.todos = state.todos.filter((t) => !t.done);
-      saveTodos(state);
+      await saveTodos(state);
       return { deleted: before - state.todos.length };
     }
     case 'analyzeFoodPhoto':
