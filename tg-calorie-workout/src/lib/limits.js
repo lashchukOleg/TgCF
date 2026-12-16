@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /**
  * Допустимые диапазоны для всего, что пользователь вводит руками.
  * Границы — физиологические / физические, с запасом:
@@ -35,16 +36,16 @@ export function parseNum(value) {
 const fmt = (n) => String(n).replace('.', ',');
 
 export function rangeText(limit) {
-  return `от ${fmt(limit.min)} до ${fmt(limit.max)}${limit.unit ? ` ${limit.unit}` : ''}`;
+  return t('от {v0} до {v1}{v2}', { v0: fmt(limit.min), v1: fmt(limit.max), v2: limit.unit ? ` ${t(limit.unit)}` : '' });
 }
 
 /**
  * Проверка одного значения. Возвращает текст ошибки или null.
  * Ловит и «1e22», и «Infinity», и отрицательные числа.
  */
-export function checkRange(value, limit, { label = limit.label, required = true } = {}) {
+export function checkRange(value, limit, { label = t(limit.label), required = true } = {}) {
   const n = parseNum(value);
-  if (Number.isNaN(n)) return required ? `${label}: введите число` : null;
+  if (Number.isNaN(n)) return required ? t('{label}: введите число', { label }) : null;
   if (!Number.isFinite(n) || n < limit.min || n > limit.max) {
     return `${label}: ${rangeText(limit)}`;
   }
@@ -73,15 +74,15 @@ export function validatePer100(values) {
   const errors = {};
   const kcalErr = checkRange(values.calories, LIMITS.kcalPer100);
   if (kcalErr) errors.calories = kcalErr;
-  const names = { protein: 'Белки', fat: 'Жиры', carbs: 'Углеводы' };
+  const names = { protein: t('Белки'), fat: t('Жиры'), carbs: t('Углеводы') };
   let sum = 0;
   for (const key of ['protein', 'fat', 'carbs']) {
-    const err = checkRange(values[key], LIMITS.macroPer100, { label: `${names[key]} на 100 г`, required: false });
+    const err = checkRange(values[key], LIMITS.macroPer100, { label: t('{v0} на 100 г', { v0: names[key] }), required: false });
     if (err) errors[key] = err;
     else sum += parseNum(values[key]) || 0;
   }
   if (!errors.protein && !errors.fat && !errors.carbs && sum > 100) {
-    errors.carbs = `Белки + жиры + углеводы не могут быть больше 100 г на 100 г продукта (сейчас ${Math.round(sum)} г)`;
+    errors.carbs = t('Белки + жиры + углеводы не могут быть больше 100 г на 100 г продукта (сейчас {v0} г)', { v0: Math.round(sum) });
   }
   return errors;
 }
@@ -91,10 +92,10 @@ export function validateSets(exercises) {
   for (const ex of exercises || []) {
     for (let i = 0; i < (ex.sets || []).length; i += 1) {
       const s = ex.sets[i];
-      const where = `${ex.name || 'Упражнение'}, подход ${i + 1}`;
-      const wErr = checkRange(s.weightKg, LIMITS.weightKg, { label: `${where}: вес`, required: false });
+      const where = t('{v0}, подход {v1}', { v0: ex.name || t('Упражнение'), v1: i + 1 });
+      const wErr = checkRange(s.weightKg, LIMITS.weightKg, { label: t('{where}: вес', { where }), required: false });
       if (wErr) return wErr;
-      const rErr = checkRange(s.reps, LIMITS.reps, { label: `${where}: повторения`, required: false });
+      const rErr = checkRange(s.reps, LIMITS.reps, { label: t('{where}: повторения', { where }), required: false });
       if (rErr) return rErr;
     }
   }

@@ -4,6 +4,7 @@ import { buildAiRequest, sanitizeAiResult } from './aiPrompts';
 import { sanitizeFoodItem, sanitizeGoals } from './limits';
 import { TODO_LIMITS, sanitizeTodo } from './todos';
 
+import { t } from '../i18n';
 const LOCAL_KEY = 'fitmini_local_state_v1';
 const LOCAL_API_KEY = 'fitmini_gemini_key';
 
@@ -435,7 +436,7 @@ async function handleClientFallback(endpoint, payload) {
         .map(sanitizeTodo)
         .filter(Boolean);
       if (state.todos.length + items.length > TODO_LIMITS.maxItems) {
-        throw new Error(`Не больше ${TODO_LIMITS.maxItems} задач — удалите выполненные`);
+        throw new Error(t('Не больше {maxItems} задач — удалите выполненные', { maxItems: TODO_LIMITS.maxItems }));
       }
       const firstId = nextTodoId(state.todos);
       const now = new Date().toISOString();
@@ -454,14 +455,14 @@ async function handleClientFallback(endpoint, payload) {
     }
     case 'updateTodo': {
       const idx = state.todos.findIndex((t) => t.id === payload.id);
-      if (idx < 0) throw new Error('Задача не найдена');
+      if (idx < 0) throw new Error(t('Задача не найдена'));
       const prev = state.todos[idx];
       const patch = {};
       for (const key of ['title', 'dueDate', 'priority', 'done']) {
         if (key in payload) patch[key] = payload[key];
       }
       const next = sanitizeTodo({ ...prev, ...patch });
-      if (!next) throw new Error('Текст задачи не может быть пустым');
+      if (!next) throw new Error(t('Текст задачи не может быть пустым'));
       if ('done' in patch && next.done !== prev.done) {
         next.doneAt = next.done ? new Date().toISOString() : null;
       }

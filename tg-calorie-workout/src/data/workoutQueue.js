@@ -2,6 +2,7 @@
 // без привязки к дням недели. Следующая тренировка определяется по последней сделанной.
 
 import { canonicalExerciseName } from './workoutPresets';
+import { t } from '../i18n';
 
 export const SCHEDULE_MODES = [
   { id: 'queue', label: 'По очереди' },
@@ -17,6 +18,11 @@ export function getScheduleMode(profile) {
 /** «Пн · Верх A (Сила)» → «Верх A (Сила)»: в режиме очереди день недели в названии лишний */
 export function stripWeekdayPrefix(title) {
   return String(title || '').replace(/^(Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s*·\s*/, '');
+}
+
+/** Название дня программы на языке интерфейса (в режиме очереди — без дня недели). */
+export function dayTitleLabel(title, isQueue) {
+  return t(isQueue ? stripWeekdayPrefix(title) : String(title || ''));
 }
 
 /**

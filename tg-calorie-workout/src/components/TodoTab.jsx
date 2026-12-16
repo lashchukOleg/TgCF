@@ -19,14 +19,15 @@ import { useElapsedSeconds } from '../lib/useElapsed';
 import { useVoiceRecorder } from '../lib/useVoiceRecorder';
 import { EmptyState, Field, Segmented, Sheet, Spinner } from './ui';
 
+import { t } from '../i18n';
 /** Быстрый выбор срока: чипы «Сегодня / Завтра / Без срока» + календарь */
 function DueDatePicker({ value, onChange }) {
   const today = localDateStr();
   const tomorrow = addDays(today, 1);
   const presets = [
-    { id: today, label: 'Сегодня' },
-    { id: tomorrow, label: 'Завтра' },
-    { id: '', label: 'Без срока' },
+    { id: today, label: t('Сегодня') },
+    { id: tomorrow, label: t('Завтра') },
+    { id: '', label: t('Без срока') },
   ];
   const isCustom = value && value !== today && value !== tomorrow;
   return (
@@ -41,18 +42,18 @@ function DueDatePicker({ value, onChange }) {
             onChange(p.id);
           }}
         >
-          {p.label}
+          {t(p.label)}
         </button>
       ))}
       <label className={`chip chip-sm todo-date-chip ${isCustom ? 'active' : ''}`}>
         <CalendarDays size={14} />
-        {isCustom ? dueLabel(value) : 'Дата'}
+        {isCustom ? dueLabel(value) : t('Дата')}
         <input
           type="date"
           value={value || ''}
           min={today}
           onChange={(e) => onChange(e.target.value)}
-          aria-label="Выбрать дату"
+          aria-label={t('Выбрать дату')}
         />
       </label>
     </div>
@@ -67,7 +68,7 @@ function TodoItem({ todo, today, onToggle, onOpen }) {
         type="button"
         className={`todo-check ${todo.done ? 'checked' : ''}`}
         onClick={() => onToggle(todo)}
-        aria-label={todo.done ? 'Вернуть в работу' : 'Отметить выполненной'}
+        aria-label={todo.done ? t('Вернуть в работу') : t('Отметить выполненной')}
       >
         {todo.done && <Check size={14} strokeWidth={3} />}
       </button>
@@ -77,10 +78,10 @@ function TodoItem({ todo, today, onToggle, onOpen }) {
           <span className="todo-meta">
             {todo.priority === 'high' && (
               <span className="todo-badge is-high">
-                <Flag size={11} /> Важно
+                <Flag size={11} /> {t('Важно')}
               </span>
             )}
-            {todo.priority === 'low' && <span className="todo-badge">Потом</span>}
+            {todo.priority === 'low' && <span className="todo-badge">{t('Потом')}</span>}
             {todo.dueDate && (
               <span className={`todo-due due-${todo.done ? 'none' : status}`}>
                 <CalendarDays size={11} /> {dueLabel(todo.dueDate, today)}
@@ -118,7 +119,7 @@ export default function TodoTab() {
       const res = await callServerless('getTodos');
       setTodos((res?.todos || []).map(sanitizeTodo).filter(Boolean));
     } catch (err) {
-      toast.error(err.message || 'Не удалось загрузить задачи');
+      toast.error(err.message || t('Не удалось загрузить задачи'));
     } finally {
       setLoading(false);
     }
@@ -135,14 +136,14 @@ export default function TodoTab() {
       const items = (res?.items || []).map(sanitizeTodo).filter(Boolean);
       if (!items.length) {
         toast.error(
-          res?.transcript ? `Не нашёл задач в «${res.transcript}»` : 'Не удалось разобрать задачи из записи'
+          res?.transcript ? t('Не нашёл задач в «{transcript}»', { transcript: res.transcript }) : t('Не удалось разобрать задачи из записи')
         );
       } else {
         haptic.success();
         setVoiceResult({ transcript: res.transcript || '', items });
       }
     } catch (err) {
-      toast.error(err.message || 'Ошибка распознавания');
+      toast.error(err.message || t('Ошибка распознавания'));
     } finally {
       setVoiceLoading(false);
     }
@@ -172,7 +173,7 @@ export default function TodoTab() {
       if (filter === 'done') setFilter('open');
     } catch (err) {
       haptic.error();
-      toast.error(err.message || 'Не удалось добавить задачу');
+      toast.error(err.message || t('Не удалось добавить задачу'));
     } finally {
       setAdding(false);
     }
@@ -184,11 +185,11 @@ export default function TodoTab() {
     try {
       const inserted = await addItems(voiceResult.items);
       haptic.success();
-      toast.success(inserted.length === 1 ? 'Задача добавлена' : `Добавлено задач: ${inserted.length}`);
+      toast.success(inserted.length === 1 ? t('Задача добавлена') : t('Добавлено задач: {length}', { length: inserted.length }));
       setVoiceResult(null);
       if (filter === 'done') setFilter('open');
     } catch (err) {
-      toast.error(err.message || 'Не удалось добавить задачи');
+      toast.error(err.message || t('Не удалось добавить задачи'));
     } finally {
       setAdding(false);
     }
@@ -213,7 +214,7 @@ export default function TodoTab() {
       await patchTodo(todo.id, { done });
     } catch (err) {
       setTodos((prev) => prev.map((t) => (t.id === todo.id ? todo : t)));
-      toast.error(err.message || 'Не удалось обновить задачу');
+      toast.error(err.message || t('Не удалось обновить задачу'));
     }
   }
 
@@ -222,7 +223,7 @@ export default function TodoTab() {
     if (!editing || saving) return;
     if (!editing.title.trim()) {
       haptic.error();
-      toast.error('Текст задачи не может быть пустым');
+      toast.error(t('Текст задачи не может быть пустым'));
       return;
     }
     setSaving(true);
@@ -233,34 +234,34 @@ export default function TodoTab() {
         priority: editing.priority,
       });
       setEditing(null);
-      toast.success('Сохранено');
+      toast.success(t('Сохранено'));
     } catch (err) {
-      toast.error(err.message || 'Не удалось сохранить');
+      toast.error(err.message || t('Не удалось сохранить'));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(todo) {
-    if (!(await confirmAction(`Удалить «${todo.title}»?`))) return;
+    if (!(await confirmAction(t('Удалить «{title}»?', { title: todo.title })))) return;
     try {
       await callServerless('deleteTodo', { id: todo.id });
       haptic.success();
       setTodos((prev) => prev.filter((t) => t.id !== todo.id));
       setEditing(null);
     } catch (err) {
-      toast.error(err.message || 'Не удалось удалить');
+      toast.error(err.message || t('Не удалось удалить'));
     }
   }
 
   async function handleClearDone() {
-    if (!(await confirmAction(`Удалить выполненные задачи (${stats.done})?`))) return;
+    if (!(await confirmAction(t('Удалить выполненные задачи ({done})?', { done: stats.done })))) return;
     try {
       await callServerless('clearDoneTodos');
       haptic.success();
       setTodos((prev) => prev.filter((t) => !t.done));
     } catch (err) {
-      toast.error(err.message || 'Не удалось очистить');
+      toast.error(err.message || t('Не удалось очистить'));
     }
   }
 
@@ -280,15 +281,15 @@ export default function TodoTab() {
       <div className="card todo-summary">
         <div>
           <b className="num">{stats.open}</b>
-          <span className="muted text-xs">активных</span>
+          <span className="muted text-xs">{t('активных')}</span>
         </div>
         <div>
           <b className="num">{stats.today}</b>
-          <span className="muted text-xs">на сегодня</span>
+          <span className="muted text-xs">{t('на сегодня')}</span>
         </div>
         <div className={stats.overdue ? 'text-danger' : ''}>
           <b className="num">{stats.overdue}</b>
-          <span className={stats.overdue ? 'text-xs' : 'muted text-xs'}>просрочено</span>
+          <span className={stats.overdue ? 'text-xs' : 'muted text-xs'}>{t('просрочено')}</span>
         </div>
       </div>
 
@@ -297,7 +298,7 @@ export default function TodoTab() {
         <form className="todo-add" onSubmit={handleQuickAdd}>
           <input
             className="input"
-            placeholder="Новая задача…"
+            placeholder={t('Новая задача…')}
             value={title}
             maxLength={TODO_LIMITS.titleMax}
             enterKeyHint="done"
@@ -307,7 +308,7 @@ export default function TodoTab() {
             type="submit"
             className="icon-btn icon-btn-lg todo-add-btn"
             disabled={!title.trim() || adding}
-            aria-label="Добавить задачу"
+            aria-label={t('Добавить задачу')}
           >
             {adding && !voiceResult ? <Spinner /> : <Plus size={20} />}
           </button>
@@ -322,15 +323,15 @@ export default function TodoTab() {
           {voiceLoading ? <Spinner /> : recording ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
           <span className="num">
             {recording
-              ? `Стоп · ${recSeconds} с`
+              ? t('Стоп · {recSeconds} с', { recSeconds })
               : voiceLoading
-                ? `Разбираю… ${aiSeconds} с`
-                : 'Надиктовать задачи'}
+                ? t('Разбираю… {aiSeconds} с', { aiSeconds })
+                : t('Надиктовать задачи')}
           </span>
         </button>
         {!recording && !voiceLoading && (
           <div className="muted text-xs" style={{ textAlign: 'center' }}>
-            Например: «завтра купить молоко, в пятницу срочно оплатить интернет»
+            {t('Например: «завтра купить молоко, в пятницу срочно оплатить интернет»')}
           </div>
         )}
       </div>
@@ -344,20 +345,20 @@ export default function TodoTab() {
             id: f.id,
             label:
               f.id === 'open' && stats.open
-                ? `${f.label} · ${stats.open}`
+                ? `${t(f.label)} · ${stats.open}`
                 : f.id === 'done' && stats.done
-                  ? `${f.label} · ${stats.done}`
-                  : f.label,
+                  ? `${t(f.label)} · ${stats.done}`
+                  : t(f.label),
           }))}
         />
 
         <div className="todo-list">
           {visible.length === 0 ? (
-            <EmptyState icon={ListTodo} title={filter === 'done' ? 'Пока ничего не выполнено' : 'Задач нет'}>
+            <EmptyState icon={ListTodo} title={filter === 'done' ? t('Пока ничего не выполнено') : t('Задач нет')}>
               {filter === 'today'
-                ? 'На сегодня ничего не запланировано'
+                ? t('На сегодня ничего не запланировано')
                 : filter === 'open'
-                  ? 'Добавьте задачу текстом или голосом'
+                  ? t('Добавьте задачу текстом или голосом')
                   : null}
             </EmptyState>
           ) : (
@@ -378,7 +379,7 @@ export default function TodoTab() {
 
         {filter === 'done' && stats.done > 0 && (
           <button type="button" className="btn btn-danger-soft btn-sm btn-block" onClick={handleClearDone}>
-            <Trash2 size={15} /> Очистить выполненные
+            <Trash2 size={15} /> {t('Очистить выполненные')}
           </button>
         )}
       </div>
@@ -386,7 +387,7 @@ export default function TodoTab() {
       {/* Подтверждение задач из голоса */}
       {voiceResult && (
         <Sheet
-          title="Добавить задачи?"
+          title={t('Добавить задачи?')}
           onClose={() => setVoiceResult(null)}
           footer={
             <button
@@ -396,7 +397,7 @@ export default function TodoTab() {
               onClick={handleConfirmVoice}
             >
               {adding ? <Spinner /> : <Plus size={17} />}
-              Добавить {voiceResult.items.length}
+              {t('Добавить')} {voiceResult.items.length}
             </button>
           }
         >
@@ -409,7 +410,7 @@ export default function TodoTab() {
                     className="input"
                     value={it.title}
                     maxLength={TODO_LIMITS.titleMax}
-                    aria-label="Текст задачи"
+                    aria-label={t('Текст задачи')}
                     onChange={(e) =>
                       setVoiceResult((prev) => ({
                         ...prev,
@@ -420,7 +421,7 @@ export default function TodoTab() {
                   <button
                     type="button"
                     className="icon-btn icon-btn-sm"
-                    aria-label="Убрать"
+                    aria-label={t('Убрать')}
                     onClick={() =>
                       setVoiceResult((prev) => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) }))
                     }
@@ -432,10 +433,10 @@ export default function TodoTab() {
                   <div className="todo-meta">
                     {it.priority === 'high' && (
                       <span className="todo-badge is-high">
-                        <Flag size={11} /> Важно
+                        <Flag size={11} /> {t('Важно')}
                       </span>
                     )}
-                    {it.priority === 'low' && <span className="todo-badge">Потом</span>}
+                    {it.priority === 'low' && <span className="todo-badge">{t('Потом')}</span>}
                     {it.dueDate && (
                       <span className={`todo-due due-${dueStatus(it.dueDate, today)}`}>
                         <CalendarDays size={11} /> {dueLabel(it.dueDate, today)}
@@ -452,13 +453,13 @@ export default function TodoTab() {
       {/* Редактирование */}
       {editing && (
         <Sheet
-          title="Задача"
+          title={t('Задача')}
           onClose={() => setEditing(null)}
           headerExtra={
             <button
               type="button"
               className="icon-btn icon-btn-sm text-danger"
-              aria-label="Удалить задачу"
+              aria-label={t('Удалить задачу')}
               onClick={() => handleDelete(editing)}
             >
               <Trash2 size={15} />
@@ -466,7 +467,7 @@ export default function TodoTab() {
           }
         >
           <form className="stack" onSubmit={handleSaveEdit} noValidate>
-            <Field label="Текст">
+            <Field label={t('Текст')}>
               <textarea
                 className="textarea"
                 rows={2}
@@ -476,11 +477,11 @@ export default function TodoTab() {
               />
             </Field>
             <div>
-              <div className="section-label">Срок</div>
+              <div className="section-label">{t('Срок')}</div>
               <DueDatePicker value={editing.dueDate} onChange={(v) => setEditing({ ...editing, dueDate: v })} />
             </div>
             <div>
-              <div className="section-label">Приоритет</div>
+              <div className="section-label">{t('Приоритет')}</div>
               <Segmented
                 value={editing.priority}
                 onChange={(v) => setEditing({ ...editing, priority: v })}
@@ -489,7 +490,7 @@ export default function TodoTab() {
             </div>
             <button className="btn btn-block" type="submit" disabled={saving}>
               {saving ? <Spinner /> : null}
-              Сохранить
+              {t('Сохранить')}
             </button>
           </form>
         </Sheet>

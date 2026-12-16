@@ -3,6 +3,7 @@
 
 import { addDays, localDateStr, relativeDayLabel } from './date';
 
+import { t } from '../i18n';
 export const TODO_LIMITS = {
   titleMax: 200,
   /** CloudStorage Telegram хранит до 4096 символов на ключ — держим список компактным */
@@ -84,8 +85,8 @@ export function dueStatus(dueDate, today = localDateStr()) {
 /** Подпись срока: «Сегодня», «Завтра», «Вчера», «Пт, 11 дек.» */
 export function dueLabel(dueDate, today = localDateStr()) {
   if (!dueDate) return '';
-  if (dueDate === addDays(today, 1)) return 'Завтра';
-  if (dueDate === addDays(today, 2)) return 'Послезавтра';
+  if (dueDate === addDays(today, 1)) return t('Завтра');
+  if (dueDate === addDays(today, 2)) return t('Послезавтра');
   return relativeDayLabel(dueDate);
 }
 

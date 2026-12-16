@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export const COMMON_FOODS_RU = [
   { name: 'Куриная грудка (сырая)', per100g: { calories: 113, protein: 23.6, fat: 1.9, carbs: 0.4 } },
   { name: 'Куриная грудка (варёная)', per100g: { calories: 137, protein: 29.8, fat: 1.8, carbs: 0 } },
@@ -58,9 +60,11 @@ export function matchCommonFoods(query) {
   const starts = [];
   const contains = [];
   for (const item of COMMON_FOODS_RU) {
-    const lower = item.name.toLowerCase();
-    if (lower.startsWith(q)) starts.push({ ...item, code: '', brand: 'База продуктов' });
-    else if (lower.includes(q)) contains.push({ ...item, code: '', brand: 'База продуктов' });
+    // Ищем и по русскому названию, и по переводу; показываем на языке интерфейса
+    const names = [item.name.toLowerCase(), t(item.name).toLowerCase()];
+    const hit = { ...item, name: t(item.name), code: '', brand: 'База продуктов' };
+    if (names.some((n) => n.startsWith(q))) starts.push(hit);
+    else if (names.some((n) => n.includes(q))) contains.push(hit);
   }
   return [...starts, ...contains].slice(0, 6);
 }

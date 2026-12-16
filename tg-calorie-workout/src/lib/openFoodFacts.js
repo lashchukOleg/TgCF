@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 const OFF_BASE = 'https://world.openfoodfacts.org';
 const OFF_SEARCH = 'https://search.openfoodfacts.org';
 
@@ -41,7 +42,7 @@ export function normalizeProduct(p) {
 
 export async function lookupBarcode(barcode) {
   const clean = String(barcode || '').trim().replace(/\s+/g, '');
-  if (!clean) throw new Error('Введите штрихкод');
+  if (!clean) throw new Error(t('Введите штрихкод'));
 
   const url = `${OFF_BASE}/api/v2/product/${encodeURIComponent(clean)}?fields=code,product_name,product_name_ru,generic_name,brands,nutriments`;
   const res = await fetch(url);
@@ -49,7 +50,7 @@ export async function lookupBarcode(barcode) {
 
   const data = await res.json();
   if (data.status !== 1 || !data.product) {
-    throw new Error(`Продукт со штрихкодом ${clean} не найден в Open Food Facts`);
+    throw new Error(t('Продукт со штрихкодом {clean} не найден в Open Food Facts', { clean }));
   }
   return normalizeProduct(data.product);
 }
@@ -77,7 +78,7 @@ export async function searchOpenFoodFacts(query, { signal } = {}) {
   // 2. Fallback to classic Open Food Facts search endpoint
   const url = `${OFF_BASE}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=12&fields=code,product_name,product_name_ru,generic_name,brands,nutriments`;
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`Ошибка поиска Open Food Facts (${res.status})`);
+  if (!res.ok) throw new Error(t('Ошибка поиска Open Food Facts ({status})', { status: res.status }));
 
   const data = await res.json();
   return (data.products || [])

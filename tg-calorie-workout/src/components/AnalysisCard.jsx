@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from 'lucide-react';
 import { Spinner } from './ui';
 
+import { t } from '../i18n';
 const VERDICTS = {
   better: { label: 'Лучше прошлого', cls: 'badge-success' },
   same: { label: 'На уровне', cls: 'badge-accent' },
@@ -14,7 +15,7 @@ const VERDICTS = {
 
 function Verdict({ v }) {
   const m = VERDICTS[v] || VERDICTS.same;
-  return <span className={`badge ${m.cls}`}>{m.label}</span>;
+  return <span className={`badge ${m.cls}`}>{t(m.label)}</span>;
 }
 
 function List({ title, items }) {
@@ -35,14 +36,14 @@ function List({ title, items }) {
  * Короткий вывод ИИ + «Подробнее».
  * status: { state: 'done'|'waiting'|'due'|'failed'|'none', readyAt, message }
  */
-export default function AnalysisCard({ title, data, status, busy, onRun, runLabel = 'Разобрать сейчас' }) {
+export default function AnalysisCard({ title, data, status, busy, onRun, runLabel = t('Разобрать сейчас') }) {
   const [open, setOpen] = useState(false);
 
   if (busy) {
     return (
       <div className="analysis-card">
         <div className="row-start text-sm">
-          <Spinner /> Gemini разбирает…
+          <Spinner /> {t('Gemini разбирает…')}
         </div>
       </div>
     );
@@ -52,13 +53,13 @@ export default function AnalysisCard({ title, data, status, busy, onRun, runLabe
     let text = null;
     if (status?.state === 'waiting') {
       const min = Math.max(1, Math.ceil((status.readyAt - Date.now()) / 60000));
-      text = `Разбор появится через ~${min} мин после последнего изменения — вдруг ещё добавите упражнения`;
+      text = t('Разбор появится через ~{min} мин после последнего изменения — вдруг ещё добавите упражнения', { min });
     } else if (status?.state === 'failed') {
-      text = `Не получилось: ${status.message}`;
+      text = t('Не получилось: {message}', { message: status.message });
     } else if (status?.state === 'due') {
-      text = 'Тренировка закончена — разбор скоро появится';
+      text = t('Тренировка закончена — разбор скоро появится');
     } else if (data) {
-      text = 'Тренировку меняли после разбора — он обновится';
+      text = t('Тренировку меняли после разбора — он обновится');
     }
     if (!text && !onRun) return null;
     return (
@@ -95,7 +96,7 @@ export default function AnalysisCard({ title, data, status, busy, onRun, runLabe
         <div className="analysis-details">
           {data.muscles?.length > 0 && (
             <div>
-              <div className="section-label" style={{ marginTop: 10 }}>По мышцам</div>
+              <div className="section-label" style={{ marginTop: 10 }}>{t('По мышцам')}</div>
               {data.muscles.map((m, i) => (
                 <div key={i} className="analysis-muscle">
                   <div className="row">
@@ -107,20 +108,20 @@ export default function AnalysisCard({ title, data, status, busy, onRun, runLabe
               ))}
             </div>
           )}
-          <List title="Упражнения" items={data.exercises?.map((e) => `${e.name}: ${e.comment}`)} />
-          <List title="Что отстаёт" items={data.lagging} />
-          <List title="В следующий раз" items={data.nextTime} />
-          <List title="На следующую неделю" items={data.nextWeek} />
+          <List title={t('Упражнения')} items={data.exercises?.map((e) => `${e.name}: ${e.comment}`)} />
+          <List title={t('Что отстаёт')} items={data.lagging} />
+          <List title={t('В следующий раз')} items={data.nextTime} />
+          <List title={t('На следующую неделю')} items={data.nextWeek} />
         </div>
       )}
 
       <div className="row" style={{ marginTop: 8 }}>
         <button type="button" className="link-btn row-start" style={{ gap: 4 }} onClick={() => setOpen(!open)}>
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {open ? 'Свернуть' : 'Подробнее'}
+          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {open ? t('Свернуть') : t('Подробнее')}
         </button>
         {onRun && (
           <button type="button" className="link-btn row-start muted" style={{ gap: 4 }} onClick={onRun}>
-            <RefreshCw size={13} /> Обновить
+            <RefreshCw size={13} /> {t('Обновить')}
           </button>
         )}
       </div>

@@ -3,6 +3,8 @@
 
 import { LIMITS, sanitizeFoodItem } from './limits';
 import { sanitizeTodo } from './todos';
+import { aiLanguageInstruction, getLang } from '../i18n';
+import { EXERCISE_CATALOG } from '../data/workoutPresets';
 
 const FOOD_ITEM_SCHEMA = {
   type: 'OBJECT',
@@ -84,7 +86,7 @@ export const TODO_VOICE_SCHEMA = {
 /** Контекст дат для ИИ: «завтра», «в пятницу» считаются от сегодняшнего дня пользователя */
 export function todoDateContext(today) {
   const d = new Date(`${today}T12:00:00`);
-  const weekday = Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('ru-RU', { weekday: 'long' });
+  const weekday = Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('ru-RU', { weekday: 'long' }) /* контекст для ИИ — всегда по-русски, как и промпт */;
   return `Сегодня ${today}${weekday ? ` (${weekday})` : ''}. `;
 }
 
@@ -102,7 +104,7 @@ export function todoVoiceInstruction(transcript, today) {
     todoDateContext(today) +
     (transcript
       ? `Пользователь написал: «${String(transcript).slice(0, 1000)}». `
-      : 'В аудио пользователь по-русски диктует дела. Распознай речь и запиши её в transcript. ') +
+      : 'В аудио пользователь диктует дела. Распознай речь и запиши её в transcript. ') +
     'Выдели каждую задачу отдельным элементом items. Если в речи нет ни одной задачи — верни пустой items.'
   );
 }
@@ -121,6 +123,25 @@ const PORTION_RULES =
 
 /** Собирает запрос к Gemini для задачи распознавания */
 export function buildAiRequest(task, payload = {}) {
+  const req = buildAiRequestBase(task, payload);
+  // Тексты ответа (названия блюд, задачи, заметки) — на языке интерфейса
+  if (getLang() !== 'ru') req.systemInstruction = `${req.systemInstruction} ${aiLanguageInstruction()}`;
+  return req;
+}
+
+/** Названия упражнений: из каталога — точное русское имя (по нему ищется история), остальные — на языке интерфейса */
+function workoutNamingRule() {
+  if (getLang() === 'ru') {
+    return 'Названия упражнений — по-русски, стандартные («Жим штанги лёжа», «Приседания со штангой», «Тяга верхнего блока»).';
+  }
+  return (
+    'Названия упражнений: если упражнение есть в этом списке, пиши в name точно так, как в списке (по-русски): ' +
+    EXERCISE_CATALOG.map((e) => `«${e.name}»`).join(', ') +
+    '. Остальные упражнения называй стандартно на языке пользователя.'
+  );
+}
+
+function buildAiRequestBase(task, payload = {}) {
   const transcript = String(payload.transcript || '').trim();
   const media = (fallbackMime) =>
     payload.audioBase64
@@ -155,7 +176,7 @@ export function buildAiRequest(task, payload = {}) {
           text:
             (transcript
               ? `Пользователь написал, что съел: «${transcript.slice(0, 1000)}». `
-              : 'В аудио пользователь по-русски перечисляет, что съел. Распознай речь и запиши её в transcript. ') +
+              : 'В аудио пользователь перечисляет, что съел. Распознай речь и запиши её в transcript. ') +
             'Выдели каждый продукт или блюдо отдельной строкой. ' +
             PORTION_RULES +
             ' Если речь не о еде — верни пустой items.',
@@ -167,8 +188,7 @@ export function buildAiRequest(task, payload = {}) {
   if (task === 'parseVoiceWorkout') {
     return {
       systemInstruction:
-        'Ты фитнес-тренер и помогаешь вести дневник тренировок. Названия упражнений — по-русски, стандартные ' +
-        '(«Жим штанги лёжа», «Приседания со штангой», «Тяга верхнего блока»). Отвечай строго по JSON-схеме.',
+        'Ты фитнес-тренер и помогаешь вести дневник тренировок. ' + workoutNamingRule() + ' Отвечай строго по JSON-схеме.',
       schema: WORKOUT_SCHEMA,
       parts: [
         ...media('audio/webm'),
@@ -176,7 +196,7 @@ export function buildAiRequest(task, payload = {}) {
           text:
             (transcript
               ? `Пользователь описал тренировку: «${transcript.slice(0, 1000)}». `
-              : 'В аудио пользователь по-русски описывает тренировку. ') +
+              : 'В аудио пользователь описывает тренировку. ') +
             'Разбери упражнения и подходы: вес в кг и повторения. ' +
             '«3 по 10 с 60» — это три отдельных подхода по 10 повторений с 60 кг. ' +
             'Без веса (свой вес) — weightKg = 0. Самочувствие и прочее — в notes.',

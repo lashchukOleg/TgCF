@@ -3,8 +3,8 @@ import { Dumbbell, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { confirmAction, haptic } from '../lib/tgUi';
 import { toast } from '../lib/toast';
 import { EmptyState, Field, Segmented } from './ui';
-import { SCHEDULE_MODES, getScheduleMode, stripWeekdayPrefix } from '../data/workoutQueue';
-import { EXERCISE_CATALOG, WORKOUT_PRESETS } from '../data/workoutPresets';
+import { SCHEDULE_MODES, dayTitleLabel, getScheduleMode } from '../data/workoutQueue';
+import { EXERCISE_CATALOG, WORKOUT_PRESETS, exerciseLabel } from '../data/workoutPresets';
 import {
   callServerless,
   getCustomPrograms,
@@ -13,6 +13,7 @@ import {
 } from '../lib/tgBridge';
 import { LIMITS, clampNum } from '../lib/limits';
 
+import { t } from '../i18n';
 export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
   const activePresetId = profile.activePresetId || 'upper_lower';
   const preset = WORKOUT_PRESETS.find((p) => p.id === activePresetId) || WORKOUT_PRESETS[0];
@@ -40,7 +41,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
     try {
       await callServerless('updateProfile', { scheduleMode: mode });
     } catch (err) {
-      toast.error(err.message || 'Не удалось сохранить режим');
+      toast.error(err.message || t('Не удалось сохранить режим'));
     }
   }
 
@@ -51,13 +52,13 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
   }
 
   async function handleResetPreset() {
-    const ok = await confirmAction('Сбросить упражнения программы к стандартным? Ваши правки удалятся.');
+    const ok = await confirmAction(t('Сбросить упражнения программы к стандартным? Ваши правки удалятся.'));
     if (!ok) return;
     await resetCustomProgramDays(preset.id);
     setDays(preset.days);
     setSelectedDayKey(preset.days[0]?.key || '');
     onProfileUpdate({ _programRev: Date.now() });
-    toast.info('Программа сброшена к стандартной');
+    toast.info(t('Программа сброшена к стандартной'));
   }
 
   const currentDay = days.find((d) => d.key === selectedDayKey) || days[0];
@@ -107,7 +108,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
 
   return (
     <div className="stack">
-      <Field label="Программа тренировок">
+      <Field label={t('Программа тренировок')}>
         <select
           className="select"
           value={preset.id}
@@ -115,30 +116,30 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
         >
           {WORKOUT_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {t(p.name)}
             </option>
           ))}
         </select>
-        <span className="muted text-xs">{preset.subtitle}</span>
+        <span className="muted text-xs">{t(preset.subtitle)}</span>
       </Field>
 
       <div>
-        <div className="section-label">Расписание</div>
-        <Segmented value={scheduleMode} onChange={handleScheduleModeChange} options={SCHEDULE_MODES} />
+        <div className="section-label">{t('Расписание')}</div>
+        <Segmented value={scheduleMode} onChange={handleScheduleModeChange} options={SCHEDULE_MODES.map((m) => ({ ...m, label: t(m.label) }))} />
         <div className="muted text-xs" style={{ marginTop: 6 }}>
           {scheduleMode === 'queue'
-            ? 'Тренировки идут по кругу в любые дни: после последней сделанной предлагается следующая.'
-            : 'Каждая тренировка закреплена за своим днём недели.'}
+            ? t('Тренировки идут по кругу в любые дни: после последней сделанной предлагается следующая.')
+            : t('Каждая тренировка закреплена за своим днём недели.')}
         </div>
       </div>
 
       <div>
         <div className="row" style={{ marginBottom: 8 }}>
           <span className="section-label" style={{ margin: 0 }}>
-            Упражнения по дням
+            {t('Упражнения по дням')}
           </span>
           <button type="button" className="link-btn row-start" style={{ gap: 4 }} onClick={handleResetPreset}>
-            <RotateCcw size={13} /> Сбросить
+            <RotateCcw size={13} /> {t('Сбросить')}
           </button>
         </div>
 
@@ -153,7 +154,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                 setSelectedDayKey(d.key);
               }}
             >
-              {scheduleMode === 'queue' ? stripWeekdayPrefix(d.title) : d.title}
+              {dayTitleLabel(d.title, scheduleMode === 'queue')}
             </button>
           ))}
         </div>
@@ -161,15 +162,15 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
         {currentDay && (
           <div className="stack-sm">
             {currentDay.exercises.length === 0 && (
-              <EmptyState icon={Dumbbell} title="На этот день упражнений нет">
-                Добавьте их из списка ниже
+              <EmptyState icon={Dumbbell} title={t('На этот день упражнений нет')}>
+                {t('Добавьте их из списка ниже')}
               </EmptyState>
             )}
 
             {currentDay.exercises.map((ex, idx) => (
               <div key={ex.id} className="tile stack-sm" style={{ marginTop: 0 }}>
                 <div className="row">
-                  <span className="strong">{ex.name}</span>
+                  <span className="strong">{exerciseLabel(ex)}</span>
                   <button
                     type="button"
                     className="icon-btn icon-btn-sm is-plain"
@@ -177,7 +178,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                       haptic.tap();
                       handleDeleteExercise(idx);
                     }}
-                    aria-label="Удалить упражнение"
+                    aria-label={t('Удалить упражнение')}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -196,7 +197,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                     }
                     style={{ maxWidth: 64 }}
                   />
-                  <span className="muted">подх. ×</span>
+                  <span className="muted">{t('подх. ×')}</span>
                   <input
                     className="input input-sm num"
                     value={ex.reps}
@@ -204,7 +205,7 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                     placeholder="8–12"
                     style={{ maxWidth: 84 }}
                   />
-                  <span className="muted">повт.</span>
+                  <span className="muted">{t('повт.')}</span>
                 </div>
               </div>
             ))}
@@ -213,19 +214,19 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
 
             <div className="row">
               <span className="section-label" style={{ margin: 0 }}>
-                Добавить на этот день
+                {t('Добавить на этот день')}
               </span>
               <button
                 type="button"
                 className="link-btn"
                 onClick={() => setShowAllExercises(!showAllExercises)}
               >
-                {showAllExercises ? 'Только подходящие' : 'Показать все'}
+                {showAllExercises ? t('Только подходящие') : t('Показать все')}
               </button>
             </div>
 
             {availableToAdd.length === 0 ? (
-              <div className="muted">Все подходящие упражнения уже добавлены.</div>
+              <div className="muted">{t('Все подходящие упражнения уже добавлены.')}</div>
             ) : (
               <div>
                 {availableToAdd.map((item) => (
@@ -239,14 +240,14 @@ export default function WorkoutSettingsSection({ profile, onProfileUpdate }) {
                     }}
                   >
                     <div className="grow">
-                      <div className="item-title">{item.name}</div>
+                      <div className="item-title">{exerciseLabel(item)}</div>
                       <div className="muted text-xs">
                         {item.baseSets} × {item.reps} ·{' '}
                         {item.progressionType === 'lower_compound'
-                          ? 'База низ (+5%)'
+                          ? t('База низ (+5%)')
                           : item.progressionType === 'upper_compound'
-                          ? 'База верх (+2.5–5%)'
-                          : 'Изоляция (двойная прогр.)'}
+                          ? t('База верх (+2.5–5%)')
+                          : t('Изоляция (двойная прогр.)')}
                       </div>
                     </div>
                     <Plus size={18} className="plus" />

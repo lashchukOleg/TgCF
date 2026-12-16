@@ -1,3 +1,5 @@
+import { t, locale } from '../i18n';
+
 // Дата YYYY-MM-DD в локальном часовом поясе пользователя.
 // toISOString() даёт UTC — в России до 03:00 это ещё «вчера».
 export function localDateStr(d = new Date()) {
@@ -22,10 +24,10 @@ export function addDays(dateStr, n) {
 /** «Сегодня» / «Вчера» / «Позавчера» / «Чт, 3 дек.» */
 export function relativeDayLabel(dateStr) {
   const today = localDateStr();
-  if (dateStr === today) return 'Сегодня';
-  if (dateStr === addDays(today, -1)) return 'Вчера';
-  if (dateStr === addDays(today, -2)) return 'Позавчера';
-  const s = parseDateStr(dateStr).toLocaleDateString('ru-RU', {
+  if (dateStr === today) return t('Сегодня');
+  if (dateStr === addDays(today, -1)) return t('Вчера');
+  if (dateStr === addDays(today, -2)) return t('Позавчера');
+  const s = parseDateStr(dateStr).toLocaleDateString(locale(), {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -38,5 +40,5 @@ export function fullDayLabel(dateStr) {
   const d = parseDateStr(dateStr);
   const opts = { day: 'numeric', month: 'long' };
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-  return d.toLocaleDateString('ru-RU', opts);
+  return d.toLocaleDateString(locale(), opts);
 }

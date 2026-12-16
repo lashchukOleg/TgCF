@@ -15,6 +15,9 @@ import {
 import { inferProgramDayKey, stripWeekdayPrefix } from '../data/workoutQueue';
 import { GOAL_MODES } from './nutrition';
 import { addDays } from './date';
+import { aiLanguageInstruction, getLang } from '../i18n';
+
+const coachInstruction = () => (getLang() === 'ru' ? COACH : `${COACH} ${aiLanguageInstruction()}`);
 
 /** Тренировка считается законченной через час после последнего сохранения */
 export const FINISH_AFTER_MS = 60 * 60 * 1000;
@@ -366,7 +369,7 @@ const COACH =
 
 export function buildWorkoutAnalysisRequest(input) {
   return {
-    systemInstruction: COACH,
+    systemInstruction: coachInstruction(),
     schema: WORKOUT_ANALYSIS_SCHEMA,
     parts: [
       {
@@ -383,7 +386,7 @@ export function buildWorkoutAnalysisRequest(input) {
 
 export function buildWeeklySummaryRequest(input) {
   return {
-    systemInstruction: COACH,
+    systemInstruction: coachInstruction(),
     schema: WEEKLY_SUMMARY_SCHEMA,
     parts: [
       {

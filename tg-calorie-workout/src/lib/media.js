@@ -1,10 +1,11 @@
+import { t } from '../i18n';
 // Подготовка фото и аудио к отправке в ИИ.
 
 export function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-    reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    reader.onerror = () => reject(new Error(t('Не удалось прочитать файл')));
     reader.readAsDataURL(blob);
   });
 }

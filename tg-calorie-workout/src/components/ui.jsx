@@ -5,6 +5,7 @@ import { LIMITS, checkRange, clampNum } from '../lib/limits';
 import { dismissToast, useToasts } from '../lib/toast';
 import { scalePer100g } from '../lib/nutrition';
 
+import { t } from '../i18n';
 /* ------------------------------------------------------------------------ */
 /* Bottom sheet                                                              */
 /* ------------------------------------------------------------------------ */
@@ -33,7 +34,7 @@ export function Sheet({ title, onClose, children, footer, tall = false, headerEx
           <h2 className="sheet-title">{title}</h2>
           <div className="row-start">
             {headerExtra}
-            <button type="button" className="icon-btn icon-btn-sm" onClick={onClose} aria-label="Закрыть">
+            <button type="button" className="icon-btn icon-btn-sm" onClick={onClose} aria-label={t('Закрыть')}>
               <X size={16} />
             </button>
           </div>
@@ -77,7 +78,7 @@ export function Toaster() {
 /* ------------------------------------------------------------------------ */
 
 export function Spinner({ large = false }) {
-  return <span className={`spinner ${large ? 'spinner-lg' : ''}`} aria-label="Загрузка" />;
+  return <span className={`spinner ${large ? 'spinner-lg' : ''}`} aria-label={t('Загрузка')} />;
 }
 
 export function EmptyState({ icon: Icon, title, children }) {
@@ -146,7 +147,7 @@ export function GramsControl({ value, onChange, step = 10 }) {
   return (
     <div className="grams-control">
       <div className="grams-stepper">
-        <button type="button" className="icon-btn icon-btn-lg" onClick={() => set(num - step)} aria-label="Меньше">
+        <button type="button" className="icon-btn icon-btn-lg" onClick={() => set(num - step)} aria-label={t('Меньше')}>
           <Minus size={18} />
         </button>
         <input
@@ -157,10 +158,10 @@ export function GramsControl({ value, onChange, step = 10 }) {
           max={LIMITS.grams.max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          aria-label="Граммы"
+          aria-label={t('Граммы')}
           aria-invalid={Boolean(error)}
         />
-        <button type="button" className="icon-btn icon-btn-lg" onClick={() => set(num + step)} aria-label="Больше">
+        <button type="button" className="icon-btn icon-btn-lg" onClick={() => set(num + step)} aria-label={t('Больше')}>
           <Plus size={18} />
         </button>
       </div>
@@ -177,7 +178,7 @@ export function GramsControl({ value, onChange, step = 10 }) {
             className={`chip chip-sm ${num === g ? 'active' : ''}`}
             onClick={() => set(g)}
           >
-            {g} г
+            {g} {t('г')}
           </button>
         ))}
       </div>
@@ -189,10 +190,10 @@ export function GramsControl({ value, onChange, step = 10 }) {
 export function MacroSummary({ per100g, grams }) {
   const s = scalePer100g(per100g, grams);
   const items = [
-    { label: 'ккал', val: s.calories },
-    { label: 'белки', val: s.protein },
-    { label: 'жиры', val: s.fat },
-    { label: 'углев.', val: s.carbs },
+    { label: t('ккал'), val: s.calories },
+    { label: t('белки'), val: s.protein },
+    { label: t('жиры'), val: s.fat },
+    { label: t('углев.'), val: s.carbs },
   ];
   return (
     <div className="product-macros">

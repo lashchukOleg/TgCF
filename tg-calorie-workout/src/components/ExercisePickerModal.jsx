@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Dumbbell, History, Plus, Search } from 'lucide-react';
-import { EXERCISE_CATALOG } from '../data/workoutPresets';
+import { EXERCISE_CATALOG, exerciseLabel } from '../data/workoutPresets';
 import { haptic } from '../lib/tgUi';
 import { EmptyState, Sheet } from './ui';
 
+import { t } from '../i18n';
 const MUSCLE_FILTERS = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс'];
 
 export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, customExercises = [] }) {
@@ -16,7 +17,7 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
     const q = search.trim().toLowerCase();
     return EXERCISE_CATALOG.filter((ex) => {
       if (muscle !== 'Все' && ex.muscle !== muscle) return false;
-      if (q && !ex.name.toLowerCase().includes(q)) return false;
+      if (q && !ex.name.toLowerCase().includes(q) && !exerciseLabel(ex).toLowerCase().includes(q)) return false;
       return true;
     });
   }, [search, muscle]);
@@ -44,10 +45,10 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
         }}
       >
         <div className="grow">
-          <div className="item-title">{ex.name}</div>
+          <div className="item-title">{exerciseLabel(ex)}</div>
           <div className="muted text-xs">
-            {ex.muscle}
-            {prev ? ` · Прошлый раз: ${prev.weightKg} кг × ${prev.reps}` : ''}
+            {t(ex.muscle)}
+            {prev ? t(' · Прошлый раз: {weightKg} кг × {reps}', { weightKg: prev.weightKg, reps: prev.reps }) : ''}
             {extra}
           </div>
         </div>
@@ -72,13 +73,13 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
   }
 
   return (
-    <Sheet title="Выберите упражнение" tall onClose={onClose}>
+    <Sheet title={t('Выберите упражнение')} tall onClose={onClose}>
       <div className="stack-sm">
         <div className="search-field">
           <Search size={17} />
           <input
             className="input"
-            placeholder="Поиск упражнения…"
+            placeholder={t('Поиск упражнения…')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -95,7 +96,7 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
                 setMuscle(m);
               }}
             >
-              {m}
+              {t(m)}
             </button>
           ))}
         </div>
@@ -103,25 +104,25 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
         {!showCustom ? (
           <button type="button" className="dashed-action" onClick={() => setShowCustom(true)}>
             <div className="dashed-action-title">
-              <Plus size={16} /> Своё упражнение
+              <Plus size={16} /> {t('Своё упражнение')}
             </div>
-            <div className="muted text-xs">Добавить упражнение, которого нет в списке</div>
+            <div className="muted text-xs">{t('Добавить упражнение, которого нет в списке')}</div>
           </button>
         ) : (
           <form onSubmit={handleAddCustom} className="tile stack-sm">
             <input
               className="input"
-              placeholder="Название упражнения…"
+              placeholder={t('Название упражнения…')}
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
               autoFocus
             />
             <div className="row">
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowCustom(false)}>
-                Отмена
+                {t('Отмена')}
               </button>
               <button type="submit" className="btn btn-sm" disabled={!customName.trim()}>
-                <Plus size={14} /> Добавить
+                <Plus size={14} /> {t('Добавить')}
               </button>
             </div>
           </form>
@@ -130,19 +131,19 @@ export default function ExercisePickerModal({ onSelect, onClose, getLastWeight, 
         {myFiltered.length > 0 && (
           <div>
             <div className="section-label row-start" style={{ gap: 4, marginTop: 4 }}>
-              <History size={13} /> Мои упражнения
+              <History size={13} /> {t('Мои упражнения')}
             </div>
             {myFiltered.map((ex) => renderItem(ex))}
             <div className="section-label" style={{ marginTop: 12 }}>
-              Каталог
+              {t('Каталог')}
             </div>
           </div>
         )}
 
         <div>
           {filtered.length === 0 && myFiltered.length === 0 ? (
-            <EmptyState icon={Dumbbell} title="Ничего не найдено">
-              Попробуйте другой фильтр или добавьте своё упражнение
+            <EmptyState icon={Dumbbell} title={t('Ничего не найдено')}>
+              {t('Попробуйте другой фильтр или добавьте своё упражнение')}
             </EmptyState>
           ) : (
             filtered.map((ex) => renderItem(ex))

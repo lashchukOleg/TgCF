@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 // Клиент Gemini API (Google AI Studio) для прямых запросов из приложения.
 // Главное: таймаут, понятные ошибки, выбор живой модели, без «размышлений» (быстрее),
 // структурированный JSON-ответ по схеме.
@@ -26,38 +27,38 @@ export function explainGeminiError(status, bodyText = '') {
 
   if (has(/location is not supported/i)) {
     return new GeminiError(
-      'Gemini недоступен из вашего региона — Google ограничивает доступ к API. Включите VPN на телефоне и повторите.',
+      t('Gemini недоступен из вашего региона — Google ограничивает доступ к API. Включите VPN на телефоне и повторите.'),
       { status, kind: 'location' }
     );
   }
   if (has(/API_KEY_INVALID|API key not valid/i)) {
-    return new GeminiError('Ключ Gemini недействителен — проверьте, что скопировали его полностью (начинается с AIza…).', {
+    return new GeminiError(t('Ключ Gemini недействителен — проверьте, что скопировали его полностью (начинается с AIza…).'), {
       status,
       kind: 'key',
     });
   }
   if (status === 403) {
-    return new GeminiError('У ключа нет доступа к Gemini API — создайте ключ заново в Google AI Studio.', {
+    return new GeminiError(t('У ключа нет доступа к Gemini API — создайте ключ заново в Google AI Studio.'), {
       status,
       kind: 'key',
     });
   }
   if (status === 429) {
-    return new GeminiError('Лимит бесплатных запросов Gemini исчерпан — подождите минуту и повторите.', {
+    return new GeminiError(t('Лимит бесплатных запросов Gemini исчерпан — подождите минуту и повторите.'), {
       status,
       kind: 'quota',
       retryWithOtherModel: true,
     });
   }
   if (status === 404 || has(/is not found|not supported for generateContent/i)) {
-    return new GeminiError('Модель Gemini недоступна — подбираем другую.', {
+    return new GeminiError(t('Модель Gemini недоступна — подбираем другую.'), {
       status,
       kind: 'model',
       retryWithOtherModel: true,
     });
   }
   if (status >= 500) {
-    return new GeminiError('Gemini сейчас перегружен — попробуйте ещё раз через минуту.', {
+    return new GeminiError(t('Gemini сейчас перегружен — попробуйте ещё раз через минуту.'), {
       status,
       kind: 'server',
       retryWithOtherModel: true,
@@ -76,12 +77,12 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new GeminiError(
-        `Gemini не ответил за ${Math.round(timeoutMs / 1000)} с. Проверьте интернет и повторите.`,
+        t('Gemini не ответил за {v0} с. Проверьте интернет и повторите.', { v0: Math.round(timeoutMs / 1000) }),
         { kind: 'timeout' }
       );
     }
     throw new GeminiError(
-      'Нет соединения с серверами Google. Проверьте интернет и повторите.',
+      t('Нет соединения с серверами Google. Проверьте интернет и повторите.'),
       { kind: 'network' }
     );
   } finally {
@@ -184,14 +185,14 @@ async function generateOnce(apiKey, model, request, timeoutMs = GENERATE_TIMEOUT
   if (!text) {
     const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
     throw new GeminiError(
-      reason === 'SAFETY' ? 'Gemini отказался обрабатывать этот запрос.' : 'Пустой ответ от Gemini — попробуйте ещё раз.',
+      reason === 'SAFETY' ? t('Gemini отказался обрабатывать этот запрос.') : t('Пустой ответ от Gemini — попробуйте ещё раз.'),
       { kind: 'empty' }
     );
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new GeminiError('Gemini вернул некорректный ответ — попробуйте ещё раз.', { kind: 'parse' });
+    throw new GeminiError(t('Gemini вернул некорректный ответ — попробуйте ещё раз.'), { kind: 'parse' });
   }
 }
 
@@ -238,7 +239,7 @@ export async function generateJson({
   maxModels = 3,
 }) {
   if (!apiKey) {
-    throw new GeminiError('Укажите Gemini API ключ в настройках (шестерёнка) — он сохранится на этом устройстве.', {
+    throw new GeminiError(t('Укажите Gemini API ключ в настройках (шестерёнка) — он сохранится на этом устройстве.'), {
       kind: 'key',
     });
   }
@@ -277,10 +278,10 @@ export async function testGeminiConnection(apiKey, storage = globalThis.localSto
   const steps = [];
   const t0 = performance.now();
   try {
-    if (!apiKey) throw new GeminiError('Ключ не указан.', { kind: 'key' });
+    if (!apiKey) throw new GeminiError(t('Ключ не указан.'), { kind: 'key' });
     const models = await listFlashModels(apiKey);
-    steps.push({ ok: true, text: `Ключ принят, связь с Google есть (${Math.round(performance.now() - t0)} мс)` });
-    if (!models.length) throw new GeminiError('Для ключа не нашлось ни одной модели Flash.', { kind: 'model' });
+    steps.push({ ok: true, text: t('Ключ принят, связь с Google есть ({v0} мс)', { v0: Math.round(performance.now() - t0) }) });
+    if (!models.length) throw new GeminiError(t('Для ключа не нашлось ни одной модели Flash.'), { kind: 'model' });
 
     const t1 = performance.now();
     storage?.removeItem(MODEL_CACHE_KEY);
@@ -290,14 +291,14 @@ export async function testGeminiConnection(apiKey, storage = globalThis.localSto
       // Короткий запрос: если модель молчит 15 с, она зависла — переходим к следующей
       timeoutMs: TEST_TIMEOUT_MS,
       maxModels: 4,
-      systemInstruction: 'Отвечай строго JSON.',
-      parts: [{ text: 'Сколько ккал в 100 г варёной гречки? Ответь числом в поле kcal.' }],
+      systemInstruction: t('Отвечай строго JSON.'),
+      parts: [{ text: t('Сколько ккал в 100 г варёной гречки? Ответь числом в поле kcal.') }],
       schema: { type: 'OBJECT', properties: { kcal: { type: 'NUMBER' } }, required: ['kcal'] },
     });
     const model = storage?.getItem(MODEL_CACHE_KEY) || models[0];
     steps.push({
       ok: true,
-      text: `Модель ${model} ответила за ${((performance.now() - t1) / 1000).toFixed(1)} с (гречка: ${res.kcal} ккал)`,
+      text: t('Модель {model} ответила за {v1} с (гречка: {kcal} ккал)', { model, v1: ((performance.now() - t1) / 1000).toFixed(1), kcal: res.kcal }),
     });
     return { ok: true, steps };
   } catch (err) {

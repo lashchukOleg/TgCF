@@ -23,6 +23,7 @@ import {
 import {
   MESOCYCLE_WEEKS,
   WORKOUT_PRESETS,
+  exerciseLabel,
   formatFullDateRu,
   canonicalExerciseName,
   findCatalogExercise,
@@ -40,7 +41,7 @@ import {
   getNextProgramDay,
   getScheduleMode,
   inferProgramDayKey,
-  stripWeekdayPrefix,
+  dayTitleLabel,
 } from '../data/workoutQueue';
 import {
   addCalendarWorkout,
@@ -62,6 +63,7 @@ import { analysisStatus } from '../lib/workoutAnalysis';
 import { analyzeWorkout, summarizeWeek, useAnalyses } from '../lib/useWorkoutAnalyzer';
 import { EmptyState, Spinner } from './ui';
 
+import { t, locale } from '../i18n';
 function calcWorkoutVolume(exercises) {
   if (!Array.isArray(exercises)) return 0;
   let total = 0;
@@ -76,7 +78,7 @@ function calcWorkoutVolume(exercises) {
 }
 
 function formatVolume(kg) {
-  return kg >= 10000 ? `${(kg / 1000).toFixed(1)} т` : `${kg.toLocaleString('ru-RU')} кг`;
+  return kg >= 10000 ? t('{v0} т', { v0: (kg / 1000).toFixed(1) }) : t('{v0} кг', { v0: kg.toLocaleString(locale()) });
 }
 
 const WEEK_BADGE_CLASS = {
@@ -137,7 +139,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
   const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
   const scheduleMode = getScheduleMode(profile);
   const isQueue = scheduleMode === 'queue';
-  const dayTitle = (day) => (isQueue ? stripWeekdayPrefix(day?.title) : day?.title || '');
+  const dayTitle = (day) => dayTitleLabel(day?.title, isQueue);
 
   const { cycleNumber, weekNumber: currentWeek } = useMemo(
     () => getMesocycleForWeek(profile.cycleStartDate, weekDays[0].dateStr),
@@ -401,9 +403,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       }
       setCalendarWorkouts(getCalendarWorkouts());
       setIsEditing(false);
-      toast.success(`Тренировка сохранена · ${formatVolume(calcWorkoutVolume(cleaned))}`);
+      toast.success(t('Тренировка сохранена · {v0}', { v0: formatVolume(calcWorkoutVolume(cleaned)) }));
     } catch (err) {
-      toast.error(err.message || 'Не удалось сохранить тренировку');
+      toast.error(err.message || t('Не удалось сохранить тренировку'));
     }
   }
 
@@ -411,14 +413,14 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
     const existing = getSavedForDate(selectedDate);
     if (!existing) return;
     haptic.warning();
-    const ok = await confirmAction('Удалить тренировку за этот день?');
+    const ok = await confirmAction(t('Удалить тренировку за этот день?'));
     if (!ok) return;
     await deleteCalendarWorkout(existing.id);
     setCalendarWorkouts(getCalendarWorkouts());
     setDraftExercises([]);
     setDraftNotes('');
     setIsEditing(true);
-    toast.info('Тренировка удалена');
+    toast.info(t('Тренировка удалена'));
   }
 
   function applyAiParsedExercises(res) {
@@ -426,7 +428,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       const cat = findCatalogExercise({ name: item.name });
       return {
         id: cat?.id || `ai_${Date.now()}_${idx}`,
-        name: cat?.name || item.name || 'Упражнение',
+        name: cat?.name || item.name || t('Упражнение'),
         muscle: cat?.muscle || '',
         progressionType: cat?.progressionType || 'generic',
         equipment: cat?.equipment || 'generic',
@@ -440,9 +442,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
       setDraftExercises((prev) => [...prev, ...parsed]);
       if (res.notes) setDraftNotes((prev) => (prev ? `${prev}\n${res.notes}` : res.notes));
       setIsEditing(true);
-      toast.success(`Распознано упражнений: ${parsed.length}. Проверьте и сохраните`);
+      toast.success(t('Распознано упражнений: {length}. Проверьте и сохраните', { length: parsed.length }));
     } else {
-      toast.error('Не удалось распознать упражнения');
+      toast.error(t('Не удалось распознать упражнения'));
     }
   }
 
@@ -472,7 +474,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         setRecording(false);
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size < 1000) {
-          toast.error('Запись получилась пустой — говорите ближе к микрофону');
+          toast.error(t('Запись получилась пустой — говорите ближе к микрофону'));
           return;
         }
         setAiLoading(true);
@@ -497,7 +499,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         if (recorder.state === 'recording') recorder.stop();
       }, MAX_RECORDING_MS);
     } catch {
-      toast.error('Доступ к микрофону запрещён или недоступен');
+      toast.error(t('Доступ к микрофону запрещён или недоступен'));
     }
   }
 
@@ -536,7 +538,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           type="button"
           className="icon-btn"
           onClick={() => goToWeek(weekOffset - 1)}
-          aria-label="Предыдущая неделя"
+          aria-label={t('Предыдущая неделя')}
         >
           <ChevronLeft size={18} />
         </button>
@@ -545,10 +547,10 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           <div className="muted text-xs">{formatWeekRange(weekDays)}</div>
           <div className="week-nav-title">
             <span>
-              Цикл {cycleNumber} · Нед. {currentWeek}
+              {t('Цикл {cycleNumber} · Нед. {currentWeek}', { cycleNumber, currentWeek })}
             </span>
             <span className={`badge ${WEEK_BADGE_CLASS[weekMeta.kind] || 'badge-accent'}`}>
-              {weekMeta.badge}
+              {t(weekMeta.badge)}
             </span>
           </div>
         </div>
@@ -557,7 +559,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           type="button"
           className="icon-btn"
           onClick={() => goToWeek(weekOffset + 1)}
-          aria-label="Следующая неделя"
+          aria-label={t('Следующая неделя')}
         >
           <ChevronRight size={18} />
         </button>
@@ -589,7 +591,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                 if (selectedDate !== wd.dateStr) haptic.select();
                 setSelectedDate(wd.dateStr);
               }}
-              aria-label={`${wd.label} ${wd.dayNum}${isCompleted ? ', выполнено' : isPlanned ? ', по плану' : ''}`}
+              aria-label={`${wd.label} ${wd.dayNum}${isCompleted ? t(', выполнено') : isPlanned ? t(', по плану') : ''}`}
             >
               <span className="dow">{wd.label}</span>
               <span className="dnum">{wd.dayNum}</span>
@@ -610,7 +612,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               {weekStats.count}
               {plannedThisWeek > 0 && <span className="muted"> / {plannedThisWeek}</span>}
             </div>
-            <div className="muted text-xs">тренировок</div>
+            <div className="muted text-xs">{t('тренировок')}</div>
           </div>
         </div>
         <div className="stat">
@@ -619,7 +621,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           </span>
           <div>
             <div className="stat-value num">{formatVolume(weekStats.volume)}</div>
-            <div className="muted text-xs">объём за неделю</div>
+            <div className="muted text-xs">{t('объём за неделю')}</div>
           </div>
         </div>
       </div>
@@ -634,11 +636,11 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
         if (!summary && !busy && !error && !hasWorkouts) return null;
         return (
           <AnalysisCard
-            title="Итог недели"
+            title={t('Итог недели')}
             data={summary}
             status={summary ? { state: 'done' } : error ? { state: 'failed', message: error.message } : { state: 'none' }}
             busy={busy}
-            runLabel="Подвести итог"
+            runLabel={t('Подвести итог')}
             onRun={
               hasWorkouts
                 ? () => summarizeWeek(weekStart, profile).catch((err) => toast.error(err.message))
@@ -657,7 +659,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
           onClick={handleVoiceToggle}
         >
           {aiLoading ? <Spinner /> : recording ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
-          <span>{recording ? 'Остановить запись' : aiLoading ? `Разбираем… ${aiSeconds} с` : 'Записать голосом'}</span>
+          <span>{recording ? t('Остановить запись') : aiLoading ? t('Разбираем… {aiSeconds} с', { aiSeconds }) : t('Записать голосом')}</span>
         </button>
         <button
           type="button"
@@ -666,9 +668,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             haptic.tap();
             setShowTextBox(!showTextBox);
           }}
-          aria-label="Ввести текстом"
+          aria-label={t('Ввести текстом')}
         >
-          <Keyboard size={17} /> Текстом
+          <Keyboard size={17} /> {t('Текстом')}
         </button>
       </div>
 
@@ -678,12 +680,12 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             className="textarea"
             rows={2}
             autoFocus
-            placeholder="Например: жим гантелей 24 кг 3 по 10, махи 10 кг 3 по 12"
+            placeholder={t('Например: жим гантелей 24 кг 3 по 10, махи 10 кг 3 по 12')}
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
           />
           <button type="submit" className="btn btn-sm" disabled={aiLoading || !quickText.trim()}>
-            {aiLoading ? <Spinner /> : <Sparkles size={15} />} Распознать в подходы
+            {aiLoading ? <Spinner /> : <Sparkles size={15} />} {t('Распознать в подходы')}
           </button>
         </form>
       )}
@@ -695,7 +697,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             <div>{formatFullDateRu(selectedDate)}</div>
             <div className="muted text-xs" style={{ fontWeight: 400 }}>
               {savedWorkout && !isEditing && savedDay ? `${dayTitle(savedDay)} · ` : ''}
-              {weekMeta.description}
+              {t(weekMeta.description)}
             </div>
           </div>
           {selectedDate !== todayStr && (
@@ -708,7 +710,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                 setSelectedDate(todayStr);
               }}
             >
-              Сегодня
+              {t('Сегодня')}
             </button>
           )}
         </div>
@@ -722,10 +724,10 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               return (
                 <div key={`${ex.id}-${idx}`} className="tile">
                   <div className="tile-head">
-                    <span>{ex.name}</span>
+                    <span>{exerciseLabel(ex)}</span>
                     {isPR && (
                       <span className="badge badge-warning">
-                        <Trophy size={12} /> Рекорд
+                        <Trophy size={12} /> {t('Рекорд')}
                       </span>
                     )}
                   </div>
@@ -733,7 +735,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                   {(ex.sets || []).map((s, sIdx) => (
                     <div key={sIdx} className="set-view num">
                       <span className="set-num">{sIdx + 1}</span>
-                      <strong>{s.weightKg} кг</strong>
+                      <strong>{s.weightKg} {t('кг')}</strong>
                       <span className="muted">×</span>
                       <strong>{s.reps}</strong>
                     </div>
@@ -749,13 +751,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             )}
 
             <div className="volume-total muted">
-              Общий объём: <strong className="num" style={{ color: 'var(--text)' }}>
+              {t('Общий объём:')} <strong className="num" style={{ color: 'var(--text)' }}>
                 {formatVolume(calcWorkoutVolume(savedWorkout.exercises))}
               </strong>
             </div>
 
             <AnalysisCard
-              title="Разбор Gemini"
+              title={t('Разбор Gemini')}
               data={analyses.workout.items[selectedDate]}
               status={analysisStatus(
                 savedWorkout,
@@ -768,13 +770,13 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
 
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
               <button type="button" className="btn btn-secondary grow" onClick={startEditingSaved}>
-                <Pencil size={16} /> Редактировать
+                <Pencil size={16} /> {t('Редактировать')}
               </button>
               <button
                 type="button"
                 className="btn btn-danger-soft"
                 onClick={handleDeleteSavedWorkout}
-                aria-label="Удалить тренировку"
+                aria-label={t('Удалить тренировку')}
               >
                 <Trash2 size={17} />
               </button>
@@ -786,10 +788,10 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             {ghostDay && draftExercises.length === 0 && (
               <button type="button" className="dashed-action" onClick={handleLoadGhostPlan}>
                 <div className="dashed-action-title">
-                  <Ghost size={16} /> {isQueue ? 'Следующая по очереди' : 'План на этот день'}: {dayTitle(ghostDay)}
+                  <Ghost size={16} /> {isQueue ? t('Следующая по очереди') : t('План на этот день')}: {dayTitle(ghostDay)}
                 </div>
                 <div className="muted text-xs" style={{ marginTop: 2 }}>
-                  Нажмите, чтобы загрузить упражнения недели {currentWeek} ({weekMeta.badge})
+                  {t('Нажмите, чтобы загрузить упражнения недели {currentWeek} ({badge})', { currentWeek, badge: t(weekMeta.badge) })}
                 </div>
               </button>
             )}
@@ -798,7 +800,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               // minWidth: 0 — иначе прокручиваемая строка чипов растягивает сетку шире экрана
               <div style={{ minWidth: 0 }}>
                 <div className="muted text-xs" style={{ marginBottom: 6 }}>
-                  Или другая тренировка из программы:
+                  {t('Или другая тренировка из программы:')}
                 </div>
                 <div className="chip-row">
                   {programDays
@@ -813,8 +815,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
             )}
 
             {!ghostDay && draftExercises.length === 0 && (
-              <EmptyState icon={Dumbbell} title="День отдыха по плану">
-                Можно всё равно записать тренировку — добавьте упражнение или надиктуйте её
+              <EmptyState icon={Dumbbell} title={t('День отдыха по плану')}>
+                {t('Можно всё равно записать тренировку — добавьте упражнение или надиктуйте её')}
               </EmptyState>
             )}
 
@@ -829,12 +831,12 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
               return (
                 <div key={`${ex.id}-${exIdx}`} className="tile stack-sm" style={{ marginTop: 0 }}>
                   <div className="row">
-                    <span className="strong">{ex.name}</span>
+                    <span className="strong">{exerciseLabel(ex)}</span>
                     <button
                       type="button"
                       className="icon-btn icon-btn-sm is-plain"
                       onClick={() => removeExercise(exIdx)}
-                      aria-label="Убрать упражнение"
+                      aria-label={t('Убрать упражнение')}
                     >
                       <X size={16} />
                     </button>
@@ -843,16 +845,16 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                   <div className="hint-box">
                     {prevHist && (
                       <div>
-                        <span className="muted">Прошлый раз: </span>
+                        <span className="muted">{t('Прошлый раз:')} </span>
                         <strong className="num">
-                          {fmtKg(prevHist.weightKg)} кг × {prevHist.reps}
+                          {fmtKg(prevHist.weightKg)} {t('кг ×')} {prevHist.reps}
                         </strong>{' '}
-                        <span className="muted">({prevHist.setsCount} подх.)</span>
+                        <span className="muted">({prevHist.setsCount} {t('подх.')})</span>
                       </div>
                     )}
                     {refDiffers && (
                       <div className="muted text-xs">
-                        Ориентир — до разгрузки: {fmtKg(rec.reference.weightKg)} кг × {rec.reference.reps}
+                        {t('Ориентир — до разгрузки:')} {fmtKg(rec.reference.weightKg)} {t('кг ×')} {rec.reference.reps}
                       </div>
                     )}
                     <div className="row-start" style={{ gap: 4, marginTop: prevHist ? 2 : 0, alignItems: 'flex-start' }}>
@@ -860,9 +862,9 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                       <span>
                         {rec.weightKg != null && (
                           <>
-                            Цель:{' '}
+                            {t('Цель:')}{' '}
                             <strong className="num">
-                              {fmtKg(rec.weightKg)} кг × {rec.reps} · {rec.sets} подх.
+                              {fmtKg(rec.weightKg)} {t('кг ×')} {rec.reps} · {rec.sets} {t('подх.')}
                             </strong>{' '}
                           </>
                         )}
@@ -882,8 +884,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         min="0"
                         max={LIMITS.weightKg.max}
                         aria-invalid={Boolean(checkRange(s.weightKg, LIMITS.weightKg, { required: false }))}
-                        placeholder="кг"
-                        aria-label={`Подход ${sIdx + 1}, вес`}
+                        placeholder={t('кг')}
+                        aria-label={t('Подход {v0}, вес', { v0: sIdx + 1 })}
                         value={s.weightKg}
                         onChange={(e) => updateSet(exIdx, sIdx, 'weightKg', e.target.value)}
                       />
@@ -897,8 +899,8 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         min="0"
                         max={LIMITS.reps.max}
                         aria-invalid={Boolean(checkRange(s.reps, LIMITS.reps, { required: false }))}
-                        placeholder="повт."
-                        aria-label={`Подход ${sIdx + 1}, повторения`}
+                        placeholder={t('повт.')}
+                        aria-label={t('Подход {v0}, повторения', { v0: sIdx + 1 })}
                         value={s.reps}
                         onChange={(e) => updateSet(exIdx, sIdx, 'reps', e.target.value)}
                       />
@@ -906,7 +908,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                         type="button"
                         className="icon-btn icon-btn-sm is-plain"
                         onClick={() => removeSet(exIdx, sIdx)}
-                        aria-label="Удалить подход"
+                        aria-label={t('Удалить подход')}
                       >
                         <X size={14} />
                       </button>
@@ -914,7 +916,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                   ))}
 
                   <button type="button" className="link-btn row-start" style={{ gap: 4 }} onClick={() => addSet(exIdx)}>
-                    <Plus size={14} /> Добавить подход
+                    <Plus size={14} /> {t('Добавить подход')}
                   </button>
                 </div>
               );
@@ -928,27 +930,27 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                 setShowPicker(true);
               }}
             >
-              <Plus size={17} /> Добавить упражнение
+              <Plus size={17} /> {t('Добавить упражнение')}
             </button>
 
             <textarea
               className="textarea"
               rows={2}
-              placeholder="Заметки: самочувствие, техника…"
+              placeholder={t('Заметки: самочувствие, техника…')}
               value={draftNotes}
               onChange={(e) => setDraftNotes(e.target.value)}
             />
 
             {draftExercises.length > 0 && (
               <div className="muted text-sm" style={{ textAlign: 'center' }}>
-                Объём: <strong className="num" style={{ color: 'var(--text)' }}>{formatVolume(draftVolume)}</strong>
+                {t('Объём:')} <strong className="num" style={{ color: 'var(--text)' }}>{formatVolume(draftVolume)}</strong>
               </div>
             )}
 
             <div className="row" style={{ gap: 8 }}>
               {savedWorkout && (
                 <button type="button" className="btn btn-ghost" onClick={cancelEditing}>
-                  Отмена
+                  {t('Отмена')}
                 </button>
               )}
               <button
@@ -957,7 +959,7 @@ export default function WorkoutTab({ profile, onProfileUpdate }) {
                 disabled={draftExercises.length === 0 && !draftNotes.trim() && !savedWorkout}
                 onClick={handleSaveDayWorkout}
               >
-                <Save size={17} /> Сохранить тренировку
+                <Save size={17} /> {t('Сохранить тренировку')}
               </button>
             </div>
           </div>

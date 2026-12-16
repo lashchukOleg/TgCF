@@ -20,6 +20,7 @@ import { haptic } from './lib/tgUi';
 import { toast } from './lib/toast';
 import { useWorkoutAnalyzer } from './lib/useWorkoutAnalyzer';
 
+import { LANGS, locale, setLang, t, useLang } from './i18n';
 const TABS = [
   { id: 'nutrition', title: 'Питание', navLabel: 'Калории', icon: Utensils },
   { id: 'workout', title: 'Тренировки', navLabel: 'Тренировки', icon: Dumbbell },
@@ -27,7 +28,7 @@ const TABS = [
 ];
 
 function todayLabel() {
-  const s = new Date().toLocaleDateString('ru-RU', {
+  const s = new Date().toLocaleDateString(locale(), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -77,6 +78,7 @@ export default function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState('nutrition');
+  const lang = useLang();
   const [savingSettings, setSavingSettings] = useState(false);
   const [geminiKey, setGeminiKey] = useState(() => getLocalGeminiKey());
   const [connTest, setConnTest] = useState(null); // null | 'running' | { ok, steps }
@@ -117,7 +119,7 @@ export default function App() {
       setWorkouts(data.workouts || []);
     } catch (err) {
       if (requestId === requestIdRef.current) {
-        toast.error(err.message || 'Не удалось загрузить данные');
+        toast.error(err.message || t('Не удалось загрузить данные'));
       }
     } finally {
       if (requestId === requestIdRef.current) {
@@ -211,16 +213,16 @@ export default function App() {
       const updated = await callServerless('updateProfile', goalDraft);
       setProfile((prev) => ({ ...prev, ...updated }));
       setShowSettings(false);
-      toast.success('Настройки сохранены');
+      toast.success(t('Настройки сохранены'));
     } catch (err) {
-      toast.error(err.message || 'Не удалось сохранить настройки');
+      toast.error(err.message || t('Не удалось сохранить настройки'));
     } finally {
       setSavingSettings(false);
     }
   }
 
   const goalErrors = validateGoals(goalDraft);
-  const currentTab = TABS.find((t) => t.id === tab) || TABS[0];
+  const currentTab = TABS.find((x) => x.id === tab) || TABS[0];
 
   return (
     <div className="app">
@@ -228,7 +230,7 @@ export default function App() {
 
       <header className="header">
         <div>
-          <h1>{currentTab.title}</h1>
+          <h1>{t(currentTab.title)}</h1>
           <div className="muted">{todayLabel()}</div>
         </div>
         <button
@@ -238,40 +240,56 @@ export default function App() {
             haptic.tap();
             setShowSettings(true);
           }}
-          aria-label="Настройки"
+          aria-label={t('Настройки')}
         >
           <Settings size={18} />
         </button>
       </header>
 
       {showSettings && (
-        <Sheet title="Настройки" tall onClose={() => setShowSettings(false)}>
+        <Sheet title={t('Настройки')} tall onClose={() => setShowSettings(false)}>
           <div className="stack">
+            <Field label={t('Язык')}>
+              <select
+                className="select"
+                value={lang}
+                onChange={(e) => {
+                  haptic.select();
+                  setLang(e.target.value);
+                }}
+              >
+                {LANGS.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Segmented
               value={settingsTab}
               onChange={setSettingsTab}
               options={[
-                { id: 'nutrition', label: 'Питание и ИИ' },
-                { id: 'workout', label: 'Тренировки' },
+                { id: 'nutrition', label: t('Питание и ИИ') },
+                { id: 'workout', label: t('Тренировки') },
               ]}
             />
 
             {settingsTab === 'nutrition' ? (
               <form onSubmit={handleSaveSettings} className="stack" noValidate>
                 <div>
-                  <div className="section-label">Цель</div>
+                  <div className="section-label">{t('Цель')}</div>
                   <Segmented
                     value={goalDraft.goalMode}
                     onChange={handleGoalModeSelect}
-                    options={GOAL_MODES.map((g) => ({ id: g.id, label: g.label }))}
+                    options={GOAL_MODES.map((g) => ({ id: g.id, label: t(g.label) }))}
                   />
                   <div className="muted" style={{ marginTop: 6 }}>
-                    Калории и БЖУ пересчитываются автоматически — можно поправить вручную.
+                    {t('Калории и БЖУ пересчитываются автоматически — можно поправить вручную.')}
                   </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <Field label="Калории, ккал" error={goalErrors.dailyCalorieGoal}>
+                  <Field label={t('Калории, ккал')} error={goalErrors.dailyCalorieGoal}>
                     <input
                       className="input num"
                       type="number"
@@ -283,7 +301,7 @@ export default function App() {
                       onChange={(e) => handleCaloriesChange(e.target.value)}
                     />
                   </Field>
-                  <Field label="Белки, г" error={goalErrors.proteinGoal}>
+                  <Field label={t('Белки, г')} error={goalErrors.proteinGoal}>
                     <input
                       className="input num"
                       type="number"
@@ -297,7 +315,7 @@ export default function App() {
                       }
                     />
                   </Field>
-                  <Field label="Жиры, г" error={goalErrors.fatGoal}>
+                  <Field label={t('Жиры, г')} error={goalErrors.fatGoal}>
                     <input
                       className="input num"
                       type="number"
@@ -309,7 +327,7 @@ export default function App() {
                       onChange={(e) => setGoalDraft({ ...goalDraft, fatGoal: Number(e.target.value) })}
                     />
                   </Field>
-                  <Field label="Углеводы, г" error={goalErrors.carbsGoal}>
+                  <Field label={t('Углеводы, г')} error={goalErrors.carbsGoal}>
                     <input
                       className="input num"
                       type="number"
@@ -325,7 +343,7 @@ export default function App() {
                   </Field>
                 </div>
 
-                <Field label="Gemini API ключ — для распознавания фото и голоса">
+                <Field label={t('Gemini API ключ — для распознавания фото и голоса')}>
                   <input
                     className="input"
                     type="password"
@@ -343,8 +361,8 @@ export default function App() {
                   <div className="row">
                     <span className="muted text-xs">
                       {isTelegramServerless()
-                        ? 'Запросы идут через сервер Telegram'
-                        : 'Запросы идут напрямую с телефона в Google'}
+                        ? t('Запросы идут через сервер Telegram')
+                        : t('Запросы идут напрямую с телефона в Google')}
                     </span>
                     <button
                       type="button"
@@ -352,7 +370,7 @@ export default function App() {
                       disabled={connTest === 'running' || !geminiKey.trim()}
                       onClick={handleTestConnection}
                     >
-                      {connTest === 'running' ? <Spinner /> : <Wifi size={15} />} Проверить
+                      {connTest === 'running' ? <Spinner /> : <Wifi size={15} />} {t('Проверить')}
                     </button>
                   </div>
                   {connTest && connTest !== 'running' && (
@@ -373,7 +391,7 @@ export default function App() {
 
                 <button className="btn btn-block" type="submit" disabled={savingSettings}>
                   {savingSettings ? <Spinner /> : null}
-                  Сохранить
+                  {t('Сохранить')}
                 </button>
               </form>
             ) : (
@@ -415,23 +433,23 @@ export default function App() {
       {!keyboardOpen && (
         <nav className="bottom-nav">
           <div className="bottom-nav-inner">
-            {TABS.map((t) => {
-              const Icon = t.icon;
+            {TABS.map((item) => {
+              const Icon = item.icon;
               return (
                 <button
-                  key={t.id}
+                  key={item.id}
                   type="button"
-                  className={`nav-item ${tab === t.id ? 'active' : ''}`}
+                  className={`nav-item ${tab === item.id ? 'active' : ''}`}
                   onClick={() => {
-                    if (tab !== t.id) haptic.select();
-                    setTab(t.id);
+                    if (tab !== item.id) haptic.select();
+                    setTab(item.id);
                     window.scrollTo({ top: 0 });
                   }}
                 >
                   <span className="nav-item-icon">
                     <Icon size={20} />
                   </span>
-                  <span>{t.navLabel}</span>
+                  <span>{t(item.navLabel)}</span>
                 </button>
               );
             })}

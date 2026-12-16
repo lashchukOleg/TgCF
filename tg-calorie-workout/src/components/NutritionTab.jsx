@@ -37,6 +37,7 @@ import { toast } from '../lib/toast';
 import BarcodeModal from './BarcodeModal';
 import { EmptyState, GramsControl, MacroSummary, Sheet, Spinner } from './ui';
 
+import { t } from '../i18n';
 const MEALS = [
   { id: 'breakfast', label: 'Завтрак' },
   { id: 'lunch', label: 'Обед' },
@@ -45,7 +46,7 @@ const MEALS = [
 ];
 
 function mealLabel(id) {
-  return MEALS.find((m) => m.id === id)?.label || id;
+  return t(MEALS.find((m) => m.id === id)?.label || id);
 }
 
 // Серый → зелёный (норма) → красный (перебор)
@@ -78,7 +79,7 @@ function DayNav({ date, loading, onChange }) {
 
   return (
     <div className="day-nav">
-      <button type="button" className="icon-btn" onClick={() => go(-1)} aria-label="Предыдущий день">
+      <button type="button" className="icon-btn" onClick={() => go(-1)} aria-label={t('Предыдущий день')}>
         <ChevronLeft size={18} />
       </button>
 
@@ -93,7 +94,7 @@ function DayNav({ date, loading, onChange }) {
             className="day-nav-picker"
             max={today}
             value={date}
-            aria-label="Выбрать дату"
+            aria-label={t('Выбрать дату')}
             onClick={(e) => {
               try {
                 e.currentTarget.showPicker?.();
@@ -123,7 +124,7 @@ function DayNav({ date, loading, onChange }) {
                   onChange(today);
                 }}
               >
-                к сегодня
+                {t('к сегодня')}
               </button>
             </>
           )}
@@ -135,7 +136,7 @@ function DayNav({ date, loading, onChange }) {
         className="icon-btn"
         onClick={() => go(1)}
         disabled={isToday}
-        aria-label="Следующий день"
+        aria-label={t('Следующий день')}
       >
         <ChevronRight size={18} />
       </button>
@@ -214,7 +215,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
         // Без тоста: локальные результаты уже на экране, ошибку показываем строкой в списке
         if (err.name !== 'AbortError' && !controller.signal.aborted) {
           setRemoteResults([]);
-          setRemoteError('Open Food Facts сейчас недоступен — показаны только «Моё» и частые продукты');
+          setRemoteError(t('Open Food Facts сейчас недоступен — показаны только «Моё» и частые продукты'));
         }
       } finally {
         if (!controller.signal.aborted) setSearching(false);
@@ -270,10 +271,10 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       await callServerless('addFoodLogs', { date, items: [item] });
       setBarcodeConfirm(null);
       closeSearch();
-      toast.success(addedMessage(`Добавлено в «${mealLabel(mealType)}»`));
+      toast.success(addedMessage(t('Добавлено в «{v0}»', { v0: mealLabel(mealType) })));
       await onFoodsChanged();
     } catch (err) {
-      toast.error(err.message || 'Не удалось добавить продукт');
+      toast.error(err.message || t('Не удалось добавить продукт'));
     } finally {
       setAdding(false);
     }
@@ -303,10 +304,10 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       await callServerless('addFoodLogs', { date, items: [item] });
       setManual({ name: '', calories: '', protein: '', fat: '', carbs: '' });
       closeSearch();
-      toast.success(addedMessage('Продукт добавлен и сохранён в «Моё»'));
+      toast.success(addedMessage(t('Продукт добавлен и сохранён в «Моё»')));
       await onFoodsChanged();
     } catch (err) {
-      toast.error(err.message || 'Не удалось добавить продукт');
+      toast.error(err.message || t('Не удалось добавить продукт'));
     }
   }
 
@@ -324,7 +325,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
         mimeType: image.mimeType,
       });
       if (!res?.items?.length) {
-        toast.error('Не удалось распознать блюда на фото');
+        toast.error(t('Не удалось распознать блюда на фото'));
       } else {
         haptic.success();
         setAiConfirm({ source: 'photo', items: res.items, note: res.note || '' });
@@ -364,7 +365,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
         setRecording(false);
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size < 1000) {
-          toast.error('Запись получилась пустой — держите кнопку дольше и говорите ближе к микрофону');
+          toast.error(t('Запись получилась пустой — держите кнопку дольше и говорите ближе к микрофону'));
           return;
         }
         setVoiceLoading(true);
@@ -375,7 +376,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
             mimeType: blob.type || 'audio/webm',
           });
           if (!res?.items?.length) {
-            toast.error('Не удалось разобрать продукты из записи');
+            toast.error(t('Не удалось разобрать продукты из записи'));
           } else {
             haptic.success();
             setAiConfirm({
@@ -399,7 +400,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
         if (recorder.state === 'recording') recorder.stop();
       }, MAX_RECORDING_MS);
     } catch {
-      toast.error('Доступ к микрофону запрещён или недоступен');
+      toast.error(t('Доступ к микрофону запрещён или недоступен'));
     }
   }
 
@@ -415,11 +416,11 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           source: aiConfirm.source,
         })),
       });
-      toast.success(addedMessage(`Добавлено: ${aiConfirm.items.length} в «${mealLabel(mealType)}»`));
+      toast.success(addedMessage(t('Добавлено: {length} в «{v1}»', { length: aiConfirm.items.length, v1: mealLabel(mealType) })));
       setAiConfirm(null);
       await onFoodsChanged();
     } catch (err) {
-      toast.error(err.message || 'Не удалось добавить');
+      toast.error(err.message || t('Не удалось добавить'));
     } finally {
       setAdding(false);
     }
@@ -438,7 +439,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       setEditingId(null);
       onFoodsChanged();
     } catch (err) {
-      toast.error(err.message || 'Не удалось сохранить');
+      toast.error(err.message || t('Не удалось сохранить'));
     }
   }
 
@@ -446,10 +447,10 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
     haptic.tap();
     try {
       await callServerless('deleteFoodLog', { date, id: f.id });
-      toast.info(`Удалено: ${f.name}`);
+      toast.info(t('Удалено: {name}', { name: f.name }));
       onFoodsChanged();
     } catch (err) {
-      toast.error(err.message || 'Не удалось удалить');
+      toast.error(err.message || t('Не удалось удалить'));
     }
   }
 
@@ -475,19 +476,19 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       <div className="card">
         <div className="row" style={{ alignItems: 'flex-end', marginBottom: 10 }}>
           <div>
-            <div className="muted">{isToday ? 'Съедено сегодня' : `Съедено · ${dayShort}`}</div>
+            <div className="muted">{isToday ? t('Съедено сегодня') : t('Съедено · {dayShort}', { dayShort })}</div>
             <div className="kcal-big num">
               {Math.round(totals.calories)}
               <span className="muted" style={{ fontSize: 15, fontWeight: 500, letterSpacing: 0 }}>
                 {' '}
-                / {goal} ккал
+                / {goal} {t('ккал')}
               </span>
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div className="muted">{isOver ? 'Сверх нормы' : isToday ? 'Осталось' : 'Недобор'}</div>
+            <div className="muted">{isOver ? t('Сверх нормы') : isToday ? t('Осталось') : t('Недобор')}</div>
             <div className={`strong num ${isOver ? 'text-danger' : ''}`} style={{ fontSize: 17 }}>
-              {Math.abs(remaining)} ккал
+              {Math.abs(remaining)} {t('ккал')}
             </div>
           </div>
         </div>
@@ -498,9 +499,9 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
 
         <div className="macro-grid">
           {[
-            { label: 'Белки', val: totals.protein, goal: profile.proteinGoal },
-            { label: 'Жиры', val: totals.fat, goal: profile.fatGoal },
-            { label: 'Углеводы', val: totals.carbs, goal: profile.carbsGoal },
+            { label: t('Белки'), val: totals.protein, goal: profile.proteinGoal },
+            { label: t('Жиры'), val: totals.fat, goal: profile.fatGoal },
+            { label: t('Углеводы'), val: totals.carbs, goal: profile.carbsGoal },
           ].map((m) => {
             const st = getMacroStyle(m.val, m.goal);
             return (
@@ -508,7 +509,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 <div className="muted text-xs">{m.label}</div>
                 <div className="num" style={{ margin: '1px 0 6px' }}>
                   <strong style={{ color: st.color, fontSize: 16 }}>{m.val.toFixed(0)}</strong>
-                  <span className="muted"> / {m.goal} г</span>
+                  <span className="muted"> / {m.goal} {t('г')}</span>
                 </div>
                 <div className="progress-track thin">
                   <div className="progress-fill" style={{ width: st.fillWidth, background: st.color }} />
@@ -522,7 +523,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
 
       {/* Приём пищи */}
       <div className="section-label" style={{ paddingLeft: 4 }}>
-        {isToday ? 'Добавить в приём пищи' : `Добавить за ${fullDayLabel(date)}`}
+        {isToday ? t('Добавить в приём пищи') : t('Добавить за {v0}', { v0: fullDayLabel(date) })}
       </div>
       <div className="chip-row" style={{ marginBottom: 10 }}>
         {MEALS.map((m) => (
@@ -535,7 +536,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
               setMealType(m.id);
             }}
           >
-            {m.label}
+            {t(m.label)}
           </button>
         ))}
       </div>
@@ -546,7 +547,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           <span className="quick-btn-icon">
             <Search size={19} />
           </span>
-          <span>Поиск</span>
+          <span>{t('Поиск')}</span>
         </button>
         <button
           type="button"
@@ -559,7 +560,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           <span className="quick-btn-icon">
             <ScanBarcode size={19} />
           </span>
-          <span>Штрихкод</span>
+          <span>{t('Штрихкод')}</span>
         </button>
         <button
           type="button"
@@ -571,7 +572,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           }}
         >
           <span className="quick-btn-icon">{photoLoading ? <Spinner /> : <Camera size={19} />}</span>
-          <span className="num">{photoLoading ? `Анализ ${aiSeconds} с` : 'Фото'}</span>
+          <span className="num">{photoLoading ? t('Анализ {aiSeconds} с', { aiSeconds }) : t('Фото')}</span>
         </button>
         <button
           type="button"
@@ -583,7 +584,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
             {voiceLoading ? <Spinner /> : recording ? <Square size={16} fill="currentColor" /> : <Mic size={19} />}
           </span>
           <span className="num">
-            {recording ? `Стоп · ${recSeconds} с` : voiceLoading ? `Анализ ${aiSeconds} с` : 'Голос'}
+            {recording ? t('Стоп · {recSeconds} с', { recSeconds }) : voiceLoading ? t('Анализ {aiSeconds} с', { aiSeconds }) : t('Голос')}
           </span>
         </button>
       </div>
@@ -603,7 +604,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       {/* Подтверждение штрихкода */}
       {barcodeConfirm && (
         <Sheet
-          title="Продукт найден"
+          title={t('Продукт найден')}
           onClose={() => setBarcodeConfirm(null)}
           footer={
             <button
@@ -612,7 +613,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
               disabled={adding}
               onClick={() => addNormalizedProduct(barcodeConfirm, grams)}
             >
-              {adding ? <Spinner /> : <Check size={18} />} Добавить в «{mealLabel(mealType)}»
+              {adding ? <Spinner /> : <Check size={18} />} {t('Добавить в «{meal}»', { meal: mealLabel(mealType) })}
             </button>
           }
         >
@@ -622,8 +623,8 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 {barcodeConfirm.name}
               </div>
               <div className="muted">
-                {barcodeConfirm.brand ? `${barcodeConfirm.brand} · ` : ''}
-                {barcodeConfirm.per100g.calories} ккал на 100 г
+                {barcodeConfirm.brand ? `${t(barcodeConfirm.brand)} · ` : ''}
+                {barcodeConfirm.per100g.calories} {t('ккал на 100 г')}
               </div>
             </div>
             <GramsControl value={grams} onChange={setGrams} />
@@ -635,7 +636,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       {/* Подтверждение фото/голоса */}
       {aiConfirm && (
         <Sheet
-          title={aiConfirm.source === 'photo' ? 'Распознано на фото' : 'Распознано из речи'}
+          title={aiConfirm.source === 'photo' ? t('Распознано на фото') : t('Распознано из речи')}
           onClose={() => setAiConfirm(null)}
           footer={
             <button
@@ -644,7 +645,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
               disabled={adding || aiConfirm.items.length === 0}
               onClick={handleConfirmAiItems}
             >
-              {adding ? <Spinner /> : <Check size={18} />} Добавить всё · {aiTotalKcal} ккал
+              {adding ? <Spinner /> : <Check size={18} />} {t('Добавить всё ·')} {aiTotalKcal} {t('ккал')}
             </button>
           }
         >
@@ -655,22 +656,22 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
             </div>
           )}
           {aiConfirm.items.length === 0 ? (
-            <EmptyState icon={Utensils} title="Список пуст" />
+            <EmptyState icon={Utensils} title={t('Список пуст')} />
           ) : (
             aiConfirm.items.map((it, i) => (
               <div key={i} className="list-item">
                 <div className="grow">
                   <div className="item-title">
-                    {it.name} <span className="muted">· {it.grams} г</span>
+                    {it.name} <span className="muted">· {it.grams} {t('г')}</span>
                   </div>
                   <div className="muted num">
-                    {Math.round(it.calories)} ккал · Б {it.protein} · Ж {it.fat} · У {it.carbs}
+                    {Math.round(it.calories)} {t('ккал · Б')} {it.protein} {t('· Ж')} {it.fat} {t('· У')} {it.carbs}
                   </div>
                 </div>
                 <button
                   type="button"
                   className="icon-btn icon-btn-sm is-plain"
-                  aria-label="Убрать"
+                  aria-label={t('Убрать')}
                   onClick={() => {
                     haptic.tap();
                     setAiConfirm({ ...aiConfirm, items: aiConfirm.items.filter((_, j) => j !== i) });
@@ -687,7 +688,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       {/* Поиск продукта */}
       {mode === 'search' && (
         <Sheet
-          title={selectedProduct ? 'Сколько грамм?' : 'Добавить продукт'}
+          title={selectedProduct ? t('Сколько грамм?') : t('Добавить продукт')}
           tall
           onClose={closeSearch}
           footer={
@@ -698,7 +699,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 disabled={adding}
                 onClick={() => addNormalizedProduct(selectedProduct, grams)}
               >
-                {adding ? <Spinner /> : <Plus size={18} />} Добавить в «{mealLabel(mealType)}»
+                {adding ? <Spinner /> : <Plus size={18} />} {t('Добавить в «{meal}»', { meal: mealLabel(mealType) })}
               </button>
             ) : null
           }
@@ -706,15 +707,15 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
           {selectedProduct ? (
             <div className="stack">
               <button type="button" className="link-btn row-start" onClick={() => setSelectedProduct(null)}>
-                <ChevronLeft size={16} /> К результатам
+                <ChevronLeft size={16} /> {t('К результатам')}
               </button>
               <div>
                 <div className="strong" style={{ fontSize: 17 }}>
                   {selectedProduct.name}
                 </div>
                 <div className="muted">
-                  {selectedProduct.brand ? `${selectedProduct.brand} · ` : ''}
-                  {selectedProduct.per100g.calories} ккал на 100 г
+                  {selectedProduct.brand ? `${t(selectedProduct.brand)} · ` : ''}
+                  {selectedProduct.per100g.calories} {t('ккал на 100 г')}
                 </div>
               </div>
               <GramsControl value={grams} onChange={setGrams} />
@@ -726,7 +727,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 <Search size={17} />
                 <input
                   className="input"
-                  placeholder="Творог, курица, гречка…"
+                  placeholder={t('Творог, курица, гречка…')}
                   value={query}
                   autoFocus
                   onChange={(e) => setQuery(e.target.value)}
@@ -737,8 +738,8 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
               {remoteError && query.trim() !== '' && <div className="muted text-xs">{remoteError}</div>}
 
               {query.trim() === '' ? (
-                <EmptyState icon={Search} title="Начните вводить название">
-                  Сначала покажем «Моё» и частые продукты, затем — Open Food Facts
+                <EmptyState icon={Search} title={t('Начните вводить название')}>
+                  {t('Сначала покажем «Моё» и частые продукты, затем — Open Food Facts')}
                 </EmptyState>
               ) : combinedResults.length > 0 ? (
                 <div>
@@ -756,9 +757,9 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                       <div className="grow">
                         <div className="item-title">{p.name}</div>
                         <div className="muted">
-                          {p.brand ? `${p.brand} · ` : ''}
+                          {p.brand ? `${t(p.brand)} · ` : ''}
                           <span className="num">
-                            {p.per100g.calories} ккал · Б {p.per100g.protein} · Ж {p.per100g.fat} · У{' '}
+                            {p.per100g.calories} {t('ккал · Б')} {p.per100g.protein} {t('· Ж')} {p.per100g.fat} {t('· У')}{' '}
                             {p.per100g.carbs}
                           </span>
                         </div>
@@ -769,8 +770,8 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                 </div>
               ) : (
                 !searching && (
-                  <EmptyState icon={Search} title="Ничего не нашлось">
-                    Попробуйте другое название или добавьте продукт вручную
+                  <EmptyState icon={Search} title={t('Ничего не нашлось')}>
+                    {t('Попробуйте другое название или добавьте продукт вручную')}
                   </EmptyState>
                 )
               )}
@@ -779,23 +780,23 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
 
               {!showManual ? (
                 <button type="button" className="btn btn-secondary btn-block" onClick={() => setShowManual(true)}>
-                  <Pencil size={16} /> Ввести КБЖУ вручную
+                  <Pencil size={16} /> {t('Ввести КБЖУ вручную')}
                 </button>
               ) : (
                 <form onSubmit={handleAddManual} className="stack-sm" noValidate>
-                  <div className="section-label">Свой продукт · на 100 г</div>
+                  <div className="section-label">{t('Свой продукт · на 100 г')}</div>
                   <input
                     className="input"
-                    placeholder="Название продукта"
+                    placeholder={t('Название продукта')}
                     value={manual.name}
                     onChange={(e) => setManual({ ...manual, name: e.target.value })}
                   />
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                     {[
-                      ['calories', 'Ккал'],
-                      ['protein', 'Б, г'],
-                      ['fat', 'Ж, г'],
-                      ['carbs', 'У, г'],
+                      ['calories', t('Ккал')],
+                      ['protein', t('Б, г')],
+                      ['fat', t('Ж, г')],
+                      ['carbs', t('У, г')],
                     ].map(([key, ph]) => (
                       <input
                         key={key}
@@ -805,7 +806,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                         min="0"
                         max={key === 'calories' ? LIMITS.kcalPer100.max : LIMITS.macroPer100.max}
                         placeholder={ph}
-                        aria-label={`${ph} на 100 г`}
+                        aria-label={t('{ph} на 100 г', { ph })}
                         aria-invalid={Boolean(manualErrors[key])}
                         value={manual[key]}
                         onChange={(e) => setManual({ ...manual, [key]: e.target.value })}
@@ -818,7 +819,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                     </div>
                   ) : (
                     <div className="muted text-xs">
-                      Значения на 100 г. Сохранится в «Моё» и будет находиться в поиске.
+                      {t('Значения на 100 г. Сохранится в «Моё» и будет находиться в поиске.')}
                     </div>
                   )}
                   <button
@@ -826,7 +827,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                     type="submit"
                     disabled={!manual.name.trim() || !manual.calories || Object.keys(manualErrors).length > 0}
                   >
-                    <Plus size={18} /> Добавить
+                    <Plus size={18} /> {t('Добавить')}
                   </button>
                 </form>
               )}
@@ -838,18 +839,18 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
       {/* Дневник питания */}
       <div className={`card day-content ${dayLoading ? 'is-loading' : ''}`} key={`diary-${date}`}>
         <div className="card-title">
-          <span>{isToday ? 'Дневник питания' : `Дневник · ${dayShort}`}</span>
+          <span>{isToday ? t('Дневник питания') : t('Дневник · {dayShort}', { dayShort })}</span>
           {foods.length > 0 && <span className="badge">{foods.length}</span>}
         </div>
 
         {foods.length === 0 ? (
           isToday ? (
-            <EmptyState icon={Utensils} title="Пока пусто">
-              Добавьте первый продукт — поиском, штрихкодом, фото или голосом
+            <EmptyState icon={Utensils} title={t('Пока пусто')}>
+              {t('Добавьте первый продукт — поиском, штрихкодом, фото или голосом')}
             </EmptyState>
           ) : (
-            <EmptyState icon={CalendarDays} title="В этот день записей нет">
-              Забыли записать? Добавьте продукты — они попадут в {fullDayLabel(date)}
+            <EmptyState icon={CalendarDays} title={t('В этот день записей нет')}>
+              {t('Забыли записать? Добавьте продукты — они попадут в')} {fullDayLabel(date)}
             </EmptyState>
           )
         ) : (
@@ -857,19 +858,19 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
             <div key={group.id} className="meal-group">
               <div className="meal-group-head">
                 <span className="section-label" style={{ margin: 0 }}>
-                  {group.label}
+                  {t(group.label)}
                 </span>
-                <span className="muted num text-xs">{Math.round(group.kcal)} ккал</span>
+                <span className="muted num text-xs">{Math.round(group.kcal)} {t('ккал')}</span>
               </div>
 
               {group.items.map((f) => (
                 <div key={f.id} className="list-item" style={{ alignItems: 'flex-start' }}>
                   <div className="grow">
                     <div className="item-title">
-                      {f.name} <span className="muted">· {Math.round(f.grams)} г</span>
+                      {f.name} <span className="muted">· {Math.round(f.grams)} {t('г')}</span>
                     </div>
                     <div className="muted num">
-                      {Math.round(f.calories)} ккал · Б {f.protein} · Ж {f.fat} · У {f.carbs}
+                      {Math.round(f.calories)} {t('ккал · Б')} {f.protein} {t('· Ж')} {f.fat} {t('· У')} {f.carbs}
                     </div>
 
                     {editingId === f.id && (
@@ -889,12 +890,12 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                           }}
                           style={{ maxWidth: 96 }}
                         />
-                        <span className="muted">г</span>
+                        <span className="muted">{t('г')}</span>
                         <button
                           type="button"
                           className="icon-btn icon-btn-sm is-accent"
                           onClick={() => handleSaveGramsEdit(f)}
-                          aria-label="Сохранить"
+                          aria-label={t('Сохранить')}
                         >
                           <Check size={15} />
                         </button>
@@ -902,7 +903,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                           type="button"
                           className="icon-btn icon-btn-sm"
                           onClick={() => setEditingId(null)}
-                          aria-label="Отмена"
+                          aria-label={t('Отмена')}
                         >
                           <X size={15} />
                         </button>
@@ -919,7 +920,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                         setEditingId(editingId === f.id ? null : f.id);
                         setEditGrams(String(Math.round(f.grams)));
                       }}
-                      aria-label="Изменить граммовку"
+                      aria-label={t('Изменить граммовку')}
                     >
                       <Pencil size={15} />
                     </button>
@@ -927,7 +928,7 @@ export default function NutritionTab({ profile, foods, date, dayLoading, onDateC
                       type="button"
                       className="icon-btn icon-btn-sm is-plain"
                       onClick={() => handleDelete(f)}
-                      aria-label="Удалить"
+                      aria-label={t('Удалить')}
                     >
                       <Trash2 size={15} />
                     </button>

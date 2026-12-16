@@ -5,13 +5,14 @@ import { lookupBarcode } from '../lib/openFoodFacts';
 import { haptic, useBackButton } from '../lib/tgUi';
 import { Spinner } from './ui';
 
+import { t } from '../i18n';
 const READERS = ['ean_reader', 'ean_8_reader', 'upc_reader', 'upc_e_reader', 'code_128_reader'];
 
 export default function BarcodeModal({ onSelectProduct, onClose }) {
   const [manualCode, setManualCode] = useState('');
   const [showManual, setShowManual] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState('Наведите камеру на штрихкод');
+  const [status, setStatus] = useState(t('Наведите камеру на штрихкод'));
   const [error, setError] = useState('');
   const scannerRef = useRef(null);
   const seenCountsRef = useRef({});
@@ -53,7 +54,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
         if (err) {
           setStatus('');
           setShowManual(true);
-          setError('Камера недоступна — сфотографируйте штрихкод или введите цифры.');
+          setError(t('Камера недоступна — сфотографируйте штрихкод или введите цифры.'));
           return;
         }
         Quagga.start();
@@ -71,7 +72,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       if (count >= 2) {
         lockedRef.current = true;
         haptic.success();
-        setStatus(`Найден код: ${code}`);
+        setStatus(t('Найден код: {code}', { code }));
         try {
           Quagga.stop();
         } catch {
@@ -97,7 +98,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
   async function handleLookup(code) {
     setError('');
     setLoading(true);
-    setStatus(`Ищем ${code}...`);
+    setStatus(t('Ищем {code}...', { code }));
     try {
       const product = await lookupBarcode(code);
       onSelectProduct(product);
@@ -116,7 +117,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
     if (!file) return;
     setError('');
     setLoading(true);
-    setStatus('Распознаём фото...');
+    setStatus(t('Распознаём фото...'));
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -135,7 +136,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
           if (code) {
             handleLookup(code);
           } else {
-            setError('Штрихкод на фото не распознан. Попробуйте чётче или введите цифры.');
+            setError(t('Штрихкод на фото не распознан. Попробуйте чётче или введите цифры.'));
             setStatus('');
             setLoading(false);
           }
@@ -143,7 +144,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       );
     };
     reader.onerror = () => {
-      setError('Не удалось прочитать файл');
+      setError(t('Не удалось прочитать файл'));
       setLoading(false);
     };
     reader.readAsDataURL(file);
@@ -160,9 +161,9 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
       <div className="scanner-top">
         <div className="glass glass-pill">
           {loading && <Spinner />}
-          {status || 'Сканер штрихкода'}
+          {status || t('Сканер штрихкода')}
         </div>
-        <button type="button" className="icon-btn glass-btn" onClick={onClose} aria-label="Закрыть">
+        <button type="button" className="icon-btn glass-btn" onClick={onClose} aria-label={t('Закрыть')}>
           <X size={20} />
         </button>
       </div>
@@ -182,20 +183,20 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
             <input
               className="input num"
               inputMode="numeric"
-              placeholder="Цифры штрихкода"
+              placeholder={t('Цифры штрихкода')}
               autoFocus
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
             />
             <button className="btn" type="submit" disabled={loading || !manualCode.trim()}>
-              {loading ? <Spinner /> : 'Найти'}
+              {loading ? <Spinner /> : t('Найти')}
             </button>
           </form>
         )}
 
         <div className="row" style={{ gap: 8 }}>
           <label className="btn glass-btn grow" style={{ cursor: 'pointer' }}>
-            <Camera size={17} /> По фото
+            <Camera size={17} /> {t('По фото')}
             <input
               type="file"
               accept="image/*"
@@ -212,7 +213,7 @@ export default function BarcodeModal({ onSelectProduct, onClose }) {
               setShowManual(!showManual);
             }}
           >
-            <Keyboard size={17} /> Ввести цифры
+            <Keyboard size={17} /> {t('Ввести цифры')}
           </button>
         </div>
       </div>

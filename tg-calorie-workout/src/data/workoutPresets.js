@@ -1,4 +1,5 @@
 import { localDateStr } from '../lib/date';
+import { t, getLang, locale, translationsOf } from '../i18n';
 
 export const SCIENTIFIC_SOURCES = [
   {
@@ -119,9 +120,19 @@ export function findCatalogExercise(ex) {
   if (!n) return null;
   return (
     EXERCISE_CATALOG.find(
-      (c) => normName(c.name) === n || (c.aliases || []).some((a) => normName(a) === n)
+      (c) =>
+        normName(c.name) === n ||
+        (c.aliases || []).some((a) => normName(a) === n) ||
+        translationsOf(c.name).some((a) => normName(a) === n)
     ) || null
   );
+}
+
+/** Название упражнения на языке интерфейса (каталог переводится, своё — как записано). */
+export function exerciseLabel(ex) {
+  if (!ex) return '';
+  const cat = findCatalogExercise(ex);
+  return t(cat ? cat.name : ex.name || 'Упражнение');
 }
 
 /** Каноническое имя для сравнения истории (учитывает переименования). */
@@ -399,7 +410,7 @@ export function getRecommendation({ exercise, sessions = [], weekNumber }) {
       sets,
       repRange: [lo, hi],
       trend: 'new',
-      hint: `Подберите вес на ${lo}–${hi} повт. с запасом 2–3 повтора`,
+      hint: t('Подберите вес на {lo}–{hi} повт. с запасом 2–3 повтора', { lo, hi }),
     };
   }
 
@@ -410,14 +421,14 @@ export function getRecommendation({ exercise, sessions = [], weekNumber }) {
 
   if (isDeload) {
     if (assisted) {
-      return { ...base, weightKg: round2(w + step), reps: Math.min(r, hi), trend: 'deload', hint: `Разгрузка: помощь +${fmtKg(step)} кг, подходов меньше` };
+      return { ...base, weightKg: round2(w + step), reps: Math.min(r, hi), trend: 'deload', hint: t('Разгрузка: помощь +{kg} кг, подходов меньше', { kg: fmtKg(step) }) };
     }
     if (w <= 0) {
-      return { ...base, weightKg: 0, reps: Math.max(lo, Math.min(r, hi) - 2), trend: 'deload', hint: 'Разгрузка: меньше подходов и повторов, без отказа' };
+      return { ...base, weightKg: 0, reps: Math.max(lo, Math.min(r, hi) - 2), trend: 'deload', hint: t('Разгрузка: меньше подходов и повторов, без отказа') };
     }
     const drop = Math.max(step, roundTo(w * 0.1, step));
     const next = w - drop > 0 ? round2(w - drop) : w;
-    return { ...base, weightKg: next, reps: Math.max(lo, Math.min(r, hi)), trend: 'deload', hint: `Разгрузка: −${fmtKg(w - next)} кг и меньше подходов` };
+    return { ...base, weightKg: next, reps: Math.max(lo, Math.min(r, hi)), trend: 'deload', hint: t('Разгрузка: −{kg} кг и меньше подходов', { kg: fmtKg(w - next) }) };
   }
 
   // Верх диапазона взят на всех рабочих подходах → усложняем
@@ -429,7 +440,7 @@ export function getRecommendation({ exercise, sessions = [], weekNumber }) {
         weightKg: next,
         reps: lo,
         trend: 'up',
-        hint: next === 0 ? `${hi} повт. взято — пробуйте без помощи` : `${hi} повт. взято → помощь −${fmtKg(step)} кг`,
+        hint: next === 0 ? t('{hi} повт. взято — пробуйте без помощи', { hi }) : t('{hi} повт. взято → помощь −{kg} кг', { hi, kg: fmtKg(step) }),
       };
     }
     const inc = weightIncrement(meta, w, step);
@@ -438,27 +449,27 @@ export function getRecommendation({ exercise, sessions = [], weekNumber }) {
       weightKg: round2(w + inc),
       reps: lo,
       trend: 'up',
-      hint: w <= 0 ? `${hi} повт. взято → добавьте отягощение ${fmtKg(inc)} кг` : `${hi} повт. взято → +${fmtKg(inc)} кг, начните с ${lo} повт.`,
+      hint: w <= 0 ? t('{hi} повт. взято → добавьте отягощение {kg} кг', { hi, kg: fmtKg(inc) }) : t('{hi} повт. взято → +{kg} кг, начните с {lo} повт.', { hi, lo, kg: fmtKg(inc) }),
     };
   }
 
   // В диапазоне → тот же вес, +1 повтор
   if (r >= lo) {
     const target = Math.min(hi, r + 1);
-    return { ...base, weightKg: w, reps: target, trend: 'reps', hint: `Тот же вес, цель ${target} повт. · на ${hi} — прибавка веса` };
+    return { ...base, weightKg: w, reps: target, trend: 'reps', hint: t('Тот же вес, цель {target} повт. · на {hi} — прибавка веса', { target, hi }) };
   }
 
   // Сильно ниже диапазона → облегчаем на шаг
   if (r <= lo - 3) {
     if (assisted) {
-      return { ...base, weightKg: round2(w + step), reps: lo, trend: 'down', hint: `Было ${r} из ${lo} повт. → помощь +${fmtKg(step)} кг` };
+      return { ...base, weightKg: round2(w + step), reps: lo, trend: 'down', hint: t('Было {r} из {lo} повт. → помощь +{kg} кг', { r, lo, kg: fmtKg(step) }) };
     }
     if (w > step) {
-      return { ...base, weightKg: round2(w - step), reps: lo, trend: 'down', hint: `Было ${r} из ${lo} повт. → вес −${fmtKg(step)} кг` };
+      return { ...base, weightKg: round2(w - step), reps: lo, trend: 'down', hint: t('Было {r} из {lo} повт. → вес −{kg} кг', { r, lo, kg: fmtKg(step) }) };
     }
   }
 
-  return { ...base, weightKg: w, reps: lo, trend: 'hold', hint: `Тот же вес, добейте ${lo} повт. во всех подходах` };
+  return { ...base, weightKg: w, reps: lo, trend: 'hold', hint: t('Тот же вес, добейте {lo} повт. во всех подходах', { lo }) };
 }
 
 /** Номер недели мезоцикла (1–4) для произвольной даты тренировки */
@@ -487,7 +498,7 @@ export function getWeekDays(weekOffset = 0) {
     cur.setDate(monday.getDate() + idx);
     return {
       weekday: idx,
-      label,
+      label: t(label),
       dayNum: cur.getDate(),
       dateStr: localDateStr(cur),
     };
@@ -515,10 +526,18 @@ export function formatWeekRange(weekDays) {
   if (!weekDays?.length) return '';
   const first = new Date(`${weekDays[0].dateStr}T12:00:00`);
   const last = new Date(`${weekDays[weekDays.length - 1].dateStr}T12:00:00`);
+  if (getLang() !== 'ru') {
+    const f = (d) => d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+    return `${f(first)} – ${f(last)}`;
+  }
   return `${first.getDate()} ${MONTHS_SHORT[first.getMonth()]} – ${last.getDate()} ${MONTHS_SHORT[last.getMonth()]}`;
 }
 
 export function formatFullDateRu(dateStr) {
   const d = new Date(`${dateStr}T12:00:00`);
+  if (getLang() !== 'ru') {
+    const s = d.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
   return `${WEEKDAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
 }
